@@ -16,6 +16,10 @@ std::unique_ptr<Screen> makeMainMenu();
 std::unique_ptr<Screen> makeDevice();
 std::unique_ptr<Screen> makeCoverFlow();  // Library › Cover Flow: the albums' covers
 std::unique_ptr<Screen> makePhotos();     // Library › Photos: the pictures on the card
+std::unique_ptr<Screen> makeGames();      // the main menu's Games: the Java ME games in Games/ on the cards (games_screens.cpp)
+// A game running (game_player.cpp): its jar, the name it shows, its MIDlet class. The game runs in a
+// process of its own and Rondo shows what it draws.
+std::unique_ptr<Screen> makeGamePlayer(const std::string& jar, const std::string& name, const std::string& className);
 std::unique_ptr<Screen> makePhotoViewer(const std::vector<std::string>& paths, int at);  // these, full screen
 std::unique_ptr<Screen> makeFiles(const std::string& dir = "");  // Library › Files: a folder, or the storages
 std::unique_ptr<Screen> makeLibraryMusic();  // Library › Music: the songs every way

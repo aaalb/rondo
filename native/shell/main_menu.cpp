@@ -63,7 +63,7 @@ class MainMenuScreen : public Screen {
     // the labels: menuLabel() (core/config.h), in the language spoken
     static const E kEntries[] = {{"music", &tiles::music},   {"videos", &tiles::video},          {"whatsapp", &tiles::whatsapp},
                                  {"device", &tiles::device}, {"nowPlaying", &tiles::nowPlaying}, {"radio", &tiles::radio},
-                                 {"settings", &tiles::settings}, {"podcasts", &tiles::podcasts}};
+                                 {"settings", &tiles::settings}, {"podcasts", &tiles::podcasts}, {"games", &tiles::games}};
     std::vector<Row> rows;
     for (const MenuEntry& m : g_config.theme.menu) {
       if (!m.visible) continue;
@@ -81,6 +81,7 @@ class MainMenuScreen : public Screen {
         if (m.id == "videos") r.onSelect = [] { g_app->push(makeVideo()); };
         if (m.id == "radio") r.onSelect = [] { g_app->push(makeFm()); };
         if (m.id == "whatsapp") r.onSelect = [] { g_app->push(makeWhatsApp()); };
+        if (m.id == "games") r.onSelect = [] { g_app->push(makeGames()); };
         rows.push_back(std::move(r));
       }
     }
@@ -249,6 +250,7 @@ class MainMenuScreen : public Screen {
                        : tile == &tiles::whatsapp   ? "WhatsApp"
                        : tile == &tiles::device     ? tr("common.library")
                        : tile == &tiles::podcasts   ? tr("menu.podcasts")
+                       : tile == &tiles::games      ? tr("menu.games")
                        : tile == &tiles::nowPlaying ? (fm.fmOn ? radioName : tr("nowPlaying.nothingPlaying"))
                        : tile == &tiles::radio      ? (fm.fmOn ? radioName : tr("menu.fmRadio"))
                                                     : tr("common.settings");

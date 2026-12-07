@@ -44,8 +44,8 @@ last 30) and then smileys, people, animals, food, travel, activities, objects, s
 
 ## Main menu
 
-**Now Playing**, **Library**, **Podcasts**, **YouTube**, **YouTube Music**, **WhatsApp**, **FM Radio**
-and **Settings**. The right side shows what's highlighted, or what's playing. **Settings › Display › Theme › Main menu** changes
+**Now Playing**, **Library**, **Podcasts**, **YouTube**, **YouTube Music**, **WhatsApp**, **FM Radio**,
+**Games** and **Settings**. The right side shows what's highlighted, or what's playing. **Settings › Display › Theme › Main menu** changes
 the order and which entries show up.
 
 <p align="center">
@@ -464,6 +464,30 @@ Plug in **wired headphones** first: their cable is the antenna.
 
 Station names come from RDS where the station sends it. Starting YouTube or a song from the card
 turns the radio off.
+
+## Games
+
+**Games** plays Java phone games: the `.jar` files that old phones ran. Rondo comes with none and has no
+pictures of any; you copy your own games into a folder named `Games` on the card or on the Y1's internal
+storage (or into a folder inside it). The list shows each game under the name and with the icon its own file
+gives it, sorted by name; a game with no icon shows a controller. Files that aren't games, and the `._`
+copies a Mac leaves on a card, are left out.
+
+The first time you start a game, the Y1 prepares it (it turns the game into what its Java can run, about
+half a minute for a small game) and keeps the result, so every start after is quick. Games made for a
+320 × 240 screen fit the Y1's exactly; others aren't supported yet, and not every game will work.
+
+| Control | In a game |
+| --- | --- |
+| **Menu**, **Play**, **Prev**, **Next** | Up, down, left and right. |
+| **Center** | Fire, or OK. |
+| **Wheel** | The left soft key (counter-clockwise) and the right one (clockwise), one click each. |
+| **Hold Menu** | Pauses the game and opens its card: **Resume**, **Volume** (Prev and Next change it), **Press \*** (for games that ask for it when you're stuck) and **Leave the game**. |
+
+The game pauses when the screen goes off, and the card is there when you wake it. A game has its own volume,
+3 at first, that you change on the card and Rondo keeps; the music's volume comes back when you leave, and
+music that was playing waits meanwhile and plays again. A game's saves are kept in `/data/rondo/games`,
+a folder for each game, so they stay through updates and restarts.
 
 ## Settings
 

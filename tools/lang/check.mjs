@@ -7,7 +7,7 @@
 //     th('…') and tx('…') in the dashboard (native/dashboard/src), data-i18n* in the admin page (server/admin/)
 //     and the update page (web-updater/: index.html and src/);
 //   - the English written in those pages' HTML is the English in lang/en.json.
-// Node 22, no dependencies. Exits 1 on any error.
+// Node 26, no dependencies. Exits 1 on any error.
 //
 //   node tools/lang/check.mjs            check
 //   node tools/lang/check.mjs --format   also rewrite the files in one layout: English's keys sorted,

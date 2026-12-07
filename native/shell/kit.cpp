@@ -74,6 +74,7 @@ const Tile nowPlaying{Icon::Bars, rgb(0x7be07b), rgb(0x26a83b)};
 const Tile device{Icon::Library, rgb(0x5fb7ff), rgb(0x1f73e0)};  // Library
 const Tile radio{Icon::Radio, rgb(0xffb04d), rgb(0xf07a12)};
 const Tile settings{Icon::Gear, rgb(0xb8bcc4), rgb(0x6f747d)};
+const Tile games{Icon::Gamepad, rgb(0xff8fc8), rgb(0xd6338a)};  // Games, and a game with no icon of its own
 // Settings: its groups
 const Tile dashboard{Icon::Screen, rgb(0x3fd0c9), rgb(0x0f8f96)};
 const Tile connections{Icon::Broadcast, rgb(0x5fb7ff), rgb(0x1f73e0)};

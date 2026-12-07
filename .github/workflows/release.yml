@@ -118,7 +118,7 @@ jobs:
           ref: ${{ needs.firmware.outputs.tag }}
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26.14.0
           cache: npm
           cache-dependency-path: web-updater/package-lock.json
       - run: npm ci

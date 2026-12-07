@@ -28,7 +28,7 @@ const IMAGE = "ghcr.io/jarvissax/rondo-server:latest";
 const oldImage: ImageInfo = {
   Id: "sha256:old",
   Config: {
-    Env: ["PATH=/usr/local/bin:/usr/bin", "NODE_VERSION=22.11.0", "YTDLP_BIN=/data/bin/yt-dlp", "PORT=3000"],
+    Env: ["PATH=/usr/local/bin:/usr/bin", "NODE_VERSION=26.14.0", "YTDLP_BIN=/data/bin/yt-dlp", "PORT=3000"],
     Entrypoint: ["/entrypoint.sh"],
     WorkingDir: "/app",
     ExposedPorts: { "3000/tcp": {} },

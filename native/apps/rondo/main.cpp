@@ -650,7 +650,7 @@ int main(int argc, char** argv) {
     while (input->poll(ev)) {
       if (oldest < 0) oldest = vs - ev.time;
       if (!powerFilter(ev)) continue;  // used up: waking, swallowed, the Power key
-      dispatch.event(ev);
+      if (!app.rawKey(ev)) dispatch.event(ev);  // a game takes the buttons as they come
       if (ev.key == Key::Menu && dev) {  // development: Menu held 2 s quits
         if (ev.down) menuDown = ev.time;
         else if (menuDown && ev.time - menuDown >= 2 * kSec) g_stop = 1;

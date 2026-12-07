@@ -56,6 +56,9 @@ class Screen {
   virtual std::string title() const = 0;
   // An action the screen uses (true), or leaves to the shell's global meaning.
   virtual bool onAction(Action a, int steps) { return false; }
+  // The buttons as the kernel sends them, each press and each release, before they become actions (the
+  // wheel's pulses are down only): a game wants them as a d-pad. True: used, no action follows.
+  virtual bool onKey(const InputEvent& ev) { return false; }
   virtual bool step(float dt) { return false; }
   // The content under the status bar, at the canvas's current offset.
   virtual void draw(Env& e, float w, float h) = 0;
@@ -151,6 +154,7 @@ class App {
       default: break;
     }
   }
+  bool rawKey(const InputEvent& ev) { return stack_.back()->onKey(ev); }
   void setNow(int64_t now) { now_ = now; }
   std::string topTitle() const { return stack_.back()->title(); }
   bool tick(int64_t now) {
@@ -182,6 +186,8 @@ class App {
     volumeUntil_ = now_ns() + 1500 * kMs;
     g_player.changeVolume(dir);
   }
+  // the music volume as the panel shows it now: the step just taken while it is up, else the player's
+  int volumeShown(const PlayerState& s) const { return volumeUntil_ ? volumeLevel_ : s.volume; }
   const Status& status() const { return status_; }
   bool step(float dt) {
     tick(now_);

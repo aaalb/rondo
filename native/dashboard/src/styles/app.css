@@ -273,7 +273,7 @@ input { caret-color: var(--accent-hi); }
 .t-brightness, .t-photos, .t-amp { --t1: #ffd24d; --t2: #f0a012; }
 .t-timer, .t-coverflow { --t1: #8fa3b8; --t2: #52657a; }
 .t-theme, .t-artists, .t-account { --t1: #c58cff; --t2: #7b3fe0; }
-.t-lyrics, .t-genres { --t1: #ff8fc8; --t2: #d6338a; }
+.t-lyrics, .t-genres, .t-games { --t1: #ff8fc8; --t2: #d6338a; }
 .t-sound, .t-output { --t1: #ff7a93; --t2: #d6304f; }
 .t-wheel, .t-bluetooth, .t-accel { --t1: #6a8cff; --t2: #2c4fd6; }
 .t-vibrate, .t-clock, .t-level { --t1: #4fd8c8; --t2: #139c8c; }

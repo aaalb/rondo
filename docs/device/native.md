@@ -361,6 +361,42 @@ how the firmware is put together is in [Building Rondo](../building.md#the-firmw
   frame in each process ever came (Nov 10). Open it (`ProcessState::self()`) on the process's main
   thread, after any fork: `prepareVideoFrames()` in `native/platform/video_frame.h`.
 
+## Java on the Y1 (Dalvik)
+
+Rondo draws no Java, but the firmware still has Android's Dalvik: `/system/bin/app_process`, `dalvikvm`,
+`dexopt`, the odexed framework jars (`core.jar`, `framework.jar` and the rest), `libdvm.so`, `libskia.so`
+and the MIDI synthesizer `libsonivox.so`. Found on Dec 7 for the Games (Java ME) runtime, by running
+programs of our own with zygote disabled and SurfaceFlinger stopped:
+
+- **`app_process` starts cleanly.** `app_process -Djava.class.path=<dex jar> /system/bin <class> …`, with
+  the environment init gave Rondo (`BOOTCLASSPATH`, `ANDROID_ROOT`, `ANDROID_DATA`,
+  `ANDROID_PROPERTY_WORKSPACE`; `/init.rc` has the list), runs a class from a dex jar in about 0.3 s, and
+  the first start of a jar also optimizes it (`dexopt`, 21 ms for 24 KB, kept in `/data/dalvik-cache`).
+  It reports API 17 and a 96 MB heap limit; an idle game process is about 20 MB resident.
+- **`android.graphics` works without any service.** `Bitmap`, `Canvas`, `Paint` and text in Roboto draw
+  in software with Skia; a 320 × 240 frame takes a few milliseconds and `copyPixelsToBuffer` hands the
+  pixels (R G B A bytes) to a mapped file.
+- **Sound works.** `AudioTrack` writes at the real-time rate and `MediaPlayer` plays a `.mid` through
+  Sonivox in mediaserver (an active 22.05 kHz track in `dumpsys media.audio_flinger`, no underruns). Both
+  need the "permission" service that `rondo-player` publishes.
+- **A program that returns from `main` loses its binder.** `app_process` runs `main` as a command line
+  tool does and then closes the process's binder connection (`IPCThreadState::stopProcess`); the VM
+  stays while other threads run, but every later service lookup answers "Waiting for service
+  media.audio_flinger…" for good. Keep `main` from returning.
+- **Start it with `vfork` and init's environment.** From Rondo, `vfork` and `execve` cost the calling
+  thread 0.7 ms (a `fork` would copy the page tables of the process that draws). The child must not inherit
+  Rondo's descriptors (the screen, the GPU, the buttons) but must keep the property workspace's, named in
+  `ANDROID_PROPERTY_WORKSPACE`.
+- **No `dx` or `d8` on the Y1**, and d8's own jar can't run on Dalvik 4.2 (it needs Java 8's libraries).
+  The old `dx` 1.7 (class files, Java 6) can: turned into dex by d8 it runs under `app_process` and
+  converted Diamond Rush's 300 KB jar in 98 s, or 27 s with `--no-optimize` (d8 on the Mac: 1.2 s). dx
+  needs its output named `.jar`, `.dex`, `.zip` or `.apk`.
+- **A boot class has no jar to look in.** `String.class.getResourceAsStream("/x")` answers null on Dalvik
+  (and on a desktop JVM), also with the game's jar on `java.class.path`; a phone has one loader for every
+  class and games rely on it. The converter redirects those calls.
+- `System.out` and uncaught exceptions go to logcat (`adb logcat -s System.out System.err`), not to the
+  program's own output. Java threads run at nice 0 whatever the process's nice.
+
 ## Keeping frames on time
 
 Measured with the first version of Rondo's UI engine.

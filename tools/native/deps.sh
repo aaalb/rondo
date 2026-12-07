@@ -37,6 +37,7 @@ LIBS=(
   "curl 8.16.0 https://curl.se/download/curl-8.16.0.tar.xz"
   "ffmpeg 7.1.2 https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz"
   "sonic b93885dcb70aae50c6f76b0fe4e0868f029a077e https://github.com/waywardgeek/sonic/archive/b93885dcb70aae50c6f76b0fe4e0868f029a077e.tar.gz"
+  "dx 1.7 https://repo1.maven.org/maven2/com/google/android/tools/dx/1.7/dx-1.7.jar"
   "noto-emoji 2026-09-24-unicode18_0 https://github.com/googlefonts/noto-emoji/raw/v2026-09-24-unicode18_0/2D/fonts/NotoColorEmoji.ttf"
 )
 BIN=$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin
@@ -71,7 +72,7 @@ fetch() {  # name version url -> unpacked source directory on stdout
     exit 1
   fi
   dir=$SRC/$name-$version
-  if [[ $file == *.ttf ]]; then  # a font: nothing to unpack
+  if [[ $file == *.ttf || $file == *.jar ]]; then  # a font, a jar: nothing to unpack
     echo "$file"
     return
   fi
@@ -160,6 +161,9 @@ for spec in "${LIBS[@]}"; do
         sed -i.orig -e "s|$ROOT|rondo|g" -e "s|$HOME|~|g" config.h && rm -f config.h.orig &&
         make -j8 >/dev/null 2>&1 && make install >/dev/null)
       echo "deps: ffmpeg built" ;;
+    dx)  # the Android SDK's dexer (Apache 2.0), for the Games: games-java.sh turns it into dex and the bundle carries it
+      mkdir -p "$TP/dx" && cp "$dir" "$TP/dx/dx-1.7.jar"
+      echo "deps: dx copied" ;;
     harfbuzz) build harfbuzz "$dir" -DHB_HAVE_FREETYPE=ON -DHB_BUILD_SUBSET=OFF -DHB_BUILD_UTILS=OFF \
               -DFREETYPE_INCLUDE_DIRS="$OUT/include/freetype2" -DFREETYPE_LIBRARY="$OUT/lib/libfreetype.a" ;;
   esac

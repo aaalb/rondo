@@ -170,6 +170,12 @@ The Y1's FM radio, with station names, a scan of the whole band, saved stations 
 option; wired headphones are the antenna. Bluetooth headphones and speakers, and Wi-Fi networks,
 are set up from the wheel as well. A wired headset's buttons work too.
 
+### Games
+
+Play Java phone games on the Y1: copy your own `.jar` games into a `Games` folder on the card, and Rondo
+lists them with their own names and icons and runs them, with the buttons as a d-pad and the wheel as the
+soft keys. Rondo comes with no games. See [Games](docs/using.md#games).
+
 ### A dashboard in your browser
 
 Open **Settings › Dashboard** on the Y1, then the address it shows on your phone or computer.
@@ -285,7 +291,7 @@ do.
 | --- | --- |
 | `native/` | Rondo itself: the program the firmware runs (C++ with the NDK, its own GLES2 UI, FFmpeg), with its YouTube client in `native/direct/` and the dashboard's page in `native/dashboard/` (Solid, TypeScript, Vite) |
 | `firmware/` | The script that builds the firmware (`rom.zip`) from the community's base ROM, and Rondo's start script |
-| `server/` | The optional Rondo server (Node 22, TypeScript, Fastify) |
+| `server/` | The optional Rondo server (Node 26, TypeScript, Fastify) |
 | `infra/` | Docker and Caddy files for running the server |
 | `web-updater/` | The update page (WebUSB), published on GitHub Pages |
 | `tools/` | The native build and bundle scripts, mock servers for UI work, the boot screen generator, the version script |

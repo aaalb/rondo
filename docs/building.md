@@ -23,7 +23,7 @@ native/             Rondo itself: the program the firmware runs (C++17, NDK r23c
                     dashboard's page: index.html, app.js, app.css)
 firmware/           build.sh, which makes the firmware (rom.zip) from the community's base ROM;
                     rondo/start, Rondo's start script; zoneinfo/, the time zone data
-server/             the optional Rondo server (Node 22, TypeScript, Fastify)
+server/             the optional Rondo server (Node 26, TypeScript, Fastify)
   src/              routes, YouTube browsing, stream resolving, the range proxy, the admin API
   admin/            the admin page (plain HTML, CSS and JS)
   test/             unit tests (vitest)
@@ -46,7 +46,7 @@ docs/               guides; device/ holds notes on the Y1, dev/ the API referenc
 | A Mac | the scripts use the NDK's macOS tools (`darwin-x86_64`) |
 | Android SDK | with **NDK 23.2.8568313** (r23c, the last that builds for Android 4.2) and **CMake 3.22.1**, from Android Studio's SDK Manager. The scripts look in `~/Library/Android/sdk`; set `ANDROID_SDK` if yours is elsewhere. |
 | A Y1 on adb | running Rondo's firmware, once: `tools/native/sysroot.sh` pulls its `/system/lib` |
-| Node 22 | for signing the bundle |
+| Node 26.14 | for signing the bundle and the checks |
 | JDK 17 and e2fsprogs | for the firmware (below) |
 
 ### Build
@@ -72,6 +72,12 @@ tools/native/direct-host.sh && native/build/host/dcli '/music/search?q=rondo&typ
 The tests in `native/tests/host/` run on the Mac too; each has its build line at the top, and
 `tools/native/host-tests.sh` builds and runs them all, with the language check (`node tools/lang/check.mjs`).
 `tools/native/check-file.sh <file.cpp>` compiles one file with the build's flags without building anything.
+
+To try a build on a Y1 without installing it, use `tools/native/y1-dev.sh` (a Y1 on adb, running Rondo's
+firmware): `push` puts the build in `/data/local/tmp/rondo` with the folders it runs from and a copy of
+the Y1's settings, `start` stops the firmware's Rondo and runs that one (`RONDO_SLOW=1` and the other
+`RONDO_*` switches go along), `shot` takes a screenshot, `key` and `wheel` press the buttons, and `stop`
+starts the firmware's Rondo again. Nothing in `/data/rondo` changes.
 
 ### Rules of the road
 

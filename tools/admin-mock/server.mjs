@@ -1,6 +1,6 @@
 // Mock of the Rondo server's admin API (docs/dev/server-api.md) for working on the admin page without the
 // real server. Serves server/admin/ at /admin/ and the app's Roboto at /admin/fonts/, keeps
-// everything in memory. Node 22, no dependencies.
+// everything in memory. Node 26, no dependencies.
 //
 //   node tools/admin-mock/server.mjs              port 8095, set up, cookies signed in, a Rondo paired
 //   node tools/admin-mock/server.mjs --fresh      first run: setup code in the console, nothing set up

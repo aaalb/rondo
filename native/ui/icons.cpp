@@ -497,6 +497,24 @@ void drawIcon(Pen& p, Icon kind, float level) {
       p.fill({p.roundRect(10.6f, 15.6f, 13.4f, 22.4f, 1.4f)});
       p.stroke({p.arc(6.4f, 5.4f, 17.6f, 16.6f, 135, 270), p.arc(2.4f, 1.4f, 21.6f, 20.6f, 130, 280)}, 2.1f);
       break;
+    case Icon::Gamepad: {  // Games: a controller with its grips below, a pad on the left and two buttons on the right
+      Contour c{{}, true};
+      p.moveTo(c, 7, 6.5f);
+      p.lineTo(c, 17, 6.5f);
+      p.cubic(c, 20.5f, 6.5f, 22.5f, 9.5f, 22.5f, 13);
+      p.lineTo(c, 22.5f, 16.5f);
+      p.cubic(c, 22.5f, 18.7f, 20.9f, 19.5f, 19.5f, 18.5f);
+      p.lineTo(c, 16.5f, 16.3f);
+      p.lineTo(c, 7.5f, 16.3f);
+      p.lineTo(c, 4.5f, 18.5f);
+      p.cubic(c, 3.1f, 19.5f, 1.5f, 18.7f, 1.5f, 16.5f);
+      p.lineTo(c, 1.5f, 13);
+      p.cubic(c, 1.5f, 9.5f, 3.5f, 6.5f, 7, 6.5f);
+      p.stroke({c}, 2);
+      p.stroke({p.poly({5, 11.8f, 11, 11.8f}, false), p.poly({8, 8.8f, 8, 14.8f}, false)}, 2);
+      p.fill({p.circle(15.8f, 12.8f, 1.45f), p.circle(18.8f, 10.8f, 1.45f)});
+      break;
+    }
     case Icon::Bookmark:  // a ribbon with its notch
       p.fill({p.poly({6, 2.5f, 18, 2.5f, 18, 21.5f, 12, 16.8f, 6, 21.5f}, true)});
       break;

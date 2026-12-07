@@ -23,6 +23,7 @@ const MENU: Record<string, { tile: string; glyph: string; brand?: Brand; t: [str
   podcasts: { tile: 'podcasts', glyph: 'podcast', t: ['#e07bff', '#9b30d9'], title: () => t('podcasts.title') },
   nowPlaying: { tile: 'now', glyph: 'bars', t: ['#7be07b', '#26a83b'], title: () => t('overview.nothingPlaying') },
   radio: { tile: 'radio', glyph: 'radio', t: ['#ffb04d', '#f07a12'], title: () => t('nav.fmRadio') },
+  games: { tile: 'games', glyph: 'gamepad', t: ['#ff8fc8', '#d6338a'], title: () => t('nav.games') },
   settings: { tile: 'settings', glyph: 'gear', t: ['#b8bcc4', '#6f747d'], title: () => t('common.settings') },
 };
 const entry = (id: string) => MENU[id] || MENU.settings!;

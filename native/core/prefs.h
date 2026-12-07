@@ -16,6 +16,7 @@ struct Prefs {
   bool wifiOn = true;             // Settings.Global.WIFI_ON: Wi-Fi comes on with Rondo
   int fmVolume = -1;              // STREAM_FM's step (the radio's own volume) on headphones; -1: music's, the first time
   int fmSpeakerVolume = -1;       // and on the speaker; -1: the headphones' step, the first time
+  int gameVolume = 3;             // STREAM_MUSIC's step while a Java ME game is on screen (0-13): games are loud; the pause card changes it
   // which account feeds the server has (GET /healthz "account", Accounts.kt): without one, YouTube Music
   // has no Library tab and YouTube no Subscriptions or History. Remembered so the tabs don't jump.
   bool accountMusic = true, accountVideos = true;

@@ -11,6 +11,9 @@
 #   dashboard/         the dashboard's page, built from native/dashboard (Solid, Vite): index.html, app.js,
 #                      app.css and their .gz (sent to browsers that take them)
 #   lang/              every language, for the Y1 and the dashboard (lang/*.json, docs/translating.md)
+#   games/             the Java ME runtime (runtime.jar), dx.jar, which turns a game's jar into dex on the Y1
+#                      (native/games, tools/native/games-java.sh), and midi, which makes a game's MIDI sounds
+#                      into samples with the Y1's own synthesizer (native/games/midi): no game, and nothing of one
 #   start              how init starts it (firmware/rondo/start), kept with the version
 #   VERSION            the version (native/core/version.h)
 # The signature is Ed25519 over the SHA-256 of the .tar.gz, by Node (no other tool needed); the key's
@@ -23,20 +26,24 @@ STRIP=${STRIP:-$HOME/Library/Android/sdk/ndk/23.2.8568313/toolchains/llvm/prebui
 OUT=$ROOT/native/build/bundle
 STAGE=$OUT/rondo-$VERSION
 [[ -f $KEY ]] || { echo "No bundle key at $KEY" >&2; exit 1; }
-"$ROOT/tools/native/build.sh" rondo
+"$ROOT/tools/native/build.sh" rondo midi
+"$ROOT/tools/native/games-java.sh" > /dev/null
+[[ -f $ROOT/native/build/games/dx.jar ]] || { echo "No dx.jar for the Games: tools/native/deps.sh dx" >&2; exit 1; }
 node "$ROOT/tools/lang/check.mjs" >/dev/null || { node "$ROOT/tools/lang/check.mjs"; exit 1; }
 # the dashboard: its packages as package-lock.json pins them (once), type-checked, then built
 ( cd "$ROOT/native/dashboard" && { [[ -d node_modules ]] || npm ci --no-audit --no-fund; } && npm run --silent typecheck && npm run --silent build >/dev/null )
-rm -rf "$STAGE" && mkdir -p "$STAGE/lib" "$STAGE/fonts" "$STAGE/dashboard" "$STAGE/lang"
+rm -rf "$STAGE" && mkdir -p "$STAGE/lib" "$STAGE/fonts" "$STAGE/dashboard" "$STAGE/lang" "$STAGE/games"
 "$STRIP" -o "$STAGE/rondo" "$ROOT/native/build/y1/rondo"
 cp "$ROOT"/native/third_party/y1/lib/libav{codec,format,util}.so "$ROOT/native/third_party/y1/lib/libswresample.so" "$STAGE/lib/"
 cp "$ROOT/native/assets/fonts/Roboto-Regular.ttf" "$ROOT/native/third_party/y1/fonts/NotoColorEmoji.ttf" "$STAGE/fonts/"
 cp "$ROOT/native/assets/advances.bin" "$ROOT/native/assets/kerning.bin" "$STAGE/"
 cp "$ROOT"/native/dashboard/dist/{index.html,app.js,app.css,app.js.gz,app.css.gz} "$STAGE/dashboard/"
 cp "$ROOT"/lang/*.json "$STAGE/lang/"
+cp "$ROOT/native/build/games/runtime.jar" "$ROOT/native/build/games/dx.jar" "$STAGE/games/"
+"$STRIP" -o "$STAGE/games/midi" "$ROOT/native/build/y1/midi"
 cp "$ROOT/firmware/rondo/start" "$STAGE/start"
 echo "$VERSION" > "$STAGE/VERSION"
-chmod 755 "$STAGE/rondo" "$STAGE/start"
+chmod 755 "$STAGE/rondo" "$STAGE/start" "$STAGE/games/midi"
 # ustar, no macOS extras (resource forks, extended attributes)
 (cd "$STAGE" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs -czf "$OUT/rondo-$VERSION.tar.gz" .)
 node - "$KEY" "$OUT/rondo-$VERSION.tar.gz" "$OUT/rondo-$VERSION.rondo" <<'JS'

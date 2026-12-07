@@ -5,7 +5,7 @@
   "description": "YouTube resolver, DASH manifest builder and range proxy for the Innioasis Y1 app",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=26.14.0"
   },
   "scripts": {
     "dev": "tsx watch --env-file=.env src/main.ts",

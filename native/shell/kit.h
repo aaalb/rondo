@@ -81,7 +81,7 @@ struct Tile {
 };
 namespace tiles {
 // Each screen's rows have tiles of their own: no glyph and no color twice on one screen
-extern const Tile music, video, whatsapp, device, nowPlaying, settings, wifi, bluetooth, quality, server, about, songs, artists,
+extern const Tile music, video, whatsapp, device, nowPlaying, settings, games, wifi, bluetooth, quality, server, about, songs, artists,
     albums, dashboard, brightness, timer, radio, lyrics, sound, accel, wheel, videos, shuffle, power, restart, theme,
     playlists, add, search, recent, del, rescan, shorts, update, equalizer, clock,
     // 2.0: Settings' groups, Library's sections and the rows in them

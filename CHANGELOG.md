@@ -5,6 +5,24 @@ Rondo's releases, newest first. Each one is on the
 Innioasis Updater CE and the update for a Y1 that already runs Rondo. Since 3.0.2 the server has
 releases of its own, in [server/CHANGELOG.md](server/CHANGELOG.md).
 
+## 4.4.2 (December 7, 2026)
+
+Games: play Java phone games on the Y1. An update for the 4.0 firmware: Settings › System › Software
+update, the dashboard or the [update page](https://jarvissax.github.io/rondo/). It works with Rondo
+server 3.1.0 or newer.
+
+### New
+
+- **Games** on the main menu: play Java phone games (`.jar` files) you copy into a folder named `Games` on
+  the card (or on the Y1's internal storage). The list shows each game with the name and the icon its own file
+  gives it. The first time you start a game, the Y1 prepares it (about half a minute for a small game);
+  after that it starts at once. Menu, Play, Prev and Next move, Center is fire, the wheel is the two soft
+  keys, and holding Menu pauses the game and opens a card to resume, change its volume, press `*` or leave.
+  A game's saves are kept through restarts and updates, and its volume starts low (3). A game's sounds are
+  played by Rondo itself, and its effects (mostly bass, as a phone's are) are brought into what the Y1's
+  speaker can play, as loud as its music. Rondo comes with no games and no pictures of any. Made for
+  320 × 240 games for now.
+
 ## 4.4.1 (December 1, 2026)
 
 Whole Spotify playlists and your Spotify account, and podcasts that play again at once after a pause.

@@ -1,12 +1,12 @@
-# Rondo server: Node 22 + yt-dlp (standalone, on a volume) + deno + ffmpeg
-FROM node:22-bookworm-slim AS build
+# Rondo server: Node 26 + yt-dlp (standalone, on a volume) + deno + ffmpeg
+FROM node:26.14.0-bookworm-slim AS build
 WORKDIR /app
 COPY server/package*.json ./
 RUN npm ci
 COPY server/ ./
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-bookworm-slim
+FROM node:26.14.0-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl unzip wget \
  && rm -rf /var/lib/apt/lists/*

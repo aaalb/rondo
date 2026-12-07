@@ -56,7 +56,7 @@ Anything a language doesn't have yet shows in English, so a half-finished langua
 1. Find the text in your language's file: search it for the words you saw (or search
    `lang/en.json` for the English, then the key in your language's file).
 2. Change the text on the right of the key. Keep the blanks and the markup.
-3. Run the check (needs [Node.js](https://nodejs.org) 22 or newer, nothing else):
+3. Run the check (needs [Node.js](https://nodejs.org) 26 or newer, nothing else):
 
    ```bash
    node tools/lang/check.mjs

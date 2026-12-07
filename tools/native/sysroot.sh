@@ -1,5 +1,3 @@
-  # the pull stops at that error, so the folders after it come separately
-  for d in hw egl; do "$ADB" pull /system/lib/$d "$OUT/system-lib/$d" >/dev/null 2>&1 || true; done
 #!/usr/bin/env bash
 # Fills native/sysroot/ for the native build:
 #   system-lib/  the Y1's own /system/lib, pulled over adb from a Y1 running Rondo's firmware, so the
@@ -19,6 +17,8 @@ if [[ ! -d $OUT/system-lib || ${1:-} == --refresh ]]; then
   rm -rf "$OUT/system-lib"
   # a dangling symlink (modules/wlan.ko) makes adb pull report an error at the end; what matters is checked below
   "$ADB" pull /system/lib "$OUT/system-lib" >/dev/null 2>&1 || true
+  # the pull stops at that error, so the folders after it come separately
+  for d in hw egl; do "$ADB" pull /system/lib/$d "$OUT/system-lib/$d" >/dev/null 2>&1 || true; done
 fi
 for f in libgui.so libui.so libbinder.so libutils.so libcutils.so liblog.so libEGL.so libGLESv2.so libOpenSLES.so libmedia.so libstagefright.so libhardware.so; do
   [[ -f $OUT/system-lib/$f ]] || { echo "sysroot: $f missing from the pulled /system/lib" >&2; exit 1; }

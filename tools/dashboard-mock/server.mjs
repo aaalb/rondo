@@ -1,7 +1,7 @@
 // Mock of the Rondo dashboard API (docs/dev/dashboard-api.md) for working on the web UI without a Y1.
 // Serves the dashboard as built (native/dashboard/dist: cd native/dashboard && npm run build; or use its
 // npm run dev, which passes /api to this) at / and native/assets/fonts/ at /fonts/, keeps everything
-// in memory, and prints the pairing code. Node 22, no dependencies.
+// in memory, and prints the pairing code. Node 26, no dependencies.
 //
 //   node tools/dashboard-mock/server.mjs            port 8090, ~800 songs, something playing
 //   node tools/dashboard-mock/server.mjs --empty    empty card, nothing playing, no Wi-Fi
@@ -246,7 +246,7 @@ const PRESETS = [
   { name: 'Violet', accent: '#7b4fe0' }, { name: 'Amber', accent: '#e8860c' }, { name: 'Graphite', accent: '#4a4f59' },
 ];
 // key order is the default menu order, as on the device
-const LABELS = { nowPlaying: 'Now Playing', device: 'Library', videos: 'YouTube', music: 'YouTube Music', whatsapp: 'WhatsApp', radio: 'FM Radio', settings: 'Settings' };
+const LABELS = { nowPlaying: 'Now Playing', device: 'Library', videos: 'YouTube', music: 'YouTube Music', whatsapp: 'WhatsApp', radio: 'FM Radio', games: 'Games', settings: 'Settings' };
 let theme = {
   accent: '#1c5ccc', appearance: 'light', textScale: 1.4,
   menu: Object.keys(LABELS).map((id) => ({ id, visible: true })),

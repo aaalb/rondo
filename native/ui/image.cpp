@@ -142,6 +142,18 @@ void resample(const uint8_t* src, int sw, int sh, float cx, float cy, float cw, 
   }
 }
 
+// The GPU side blends pictures as premultiplied (gfx.cpp): a pixel with no alpha but a colour would add that colour
+// (a palette PNG keeps white behind its transparent pixels: a game's icon showed on a white square). Pictures
+// with no transparency, covers and photos, come out as they were.
+void premultiply(Pixels& p) {
+  uint8_t* d = p.rgba.data();
+  for (size_t i = 0, n = p.rgba.size(); i + 3 < n; i += 4) {
+    uint32_t a = d[i + 3];
+    if (a == 255) continue;
+    d[i] = uint8_t((d[i] * a + 127) / 255), d[i + 1] = uint8_t((d[i + 1] * a + 127) / 255), d[i + 2] = uint8_t((d[i + 2] * a + 127) / 255);
+  }
+}
+
 bool fit(const uint8_t* src, int sw, int sh, int w, int h, Pixels& out) {
   // cover: the largest centered crop with the target's aspect ratio
   float aspect = float(w) / h;
@@ -596,6 +608,7 @@ struct Worker {
     }
     bool ok = !bytes.empty() && size_t(r.w) * r.h * 4 <= kSlotBytes &&
               (file ? decodePhoto(bytes.data(), bytes.size(), r.w, r.h, px) : decodeImage(bytes.data(), bytes.size(), r.w, r.h, px));
+    if (ok) premultiply(px);
     if (ok && r.blur > 0) blur(px, r.blur, 3);
     return ok;
   }

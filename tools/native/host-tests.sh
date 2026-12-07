@@ -29,9 +29,30 @@ run api_method_test -Dpthread_cond_timedwait_monotonic_np=pthread_cond_timedwait
   native/core/net.cpp native/tests/host/api_method_test.cpp "$OUT/yy.o" -lcurl
 run lookup_test -I native -I $Y native/core/lookup.cpp native/core/fold.cpp "$OUT/yy.o" native/tests/host/lookup_test.cpp -lcurl
 run books_test -I native native/core/books.cpp native/core/fold.cpp native/tests/host/books_test.cpp
+run jar_test -I native native/core/jar.cpp native/tests/host/jar_test.cpp -lz
 run rss_test -O2 -I native native/direct/rss_parse.cpp native/tests/host/rss_test.cpp
 run video_place_test -I native native/core/books.cpp native/core/fold.cpp native/tests/host/video_place_test.cpp
 run song_match_test -I native native/core/song_match.cpp native/core/fold.cpp native/tests/host/song_match_test.cpp
+# Java: the Games' class patcher (native/games), with a JDK: JAVA_HOME's, else Android Studio's
+JDK=${JAVA_HOME:-"/Applications/Android Studio.app/Contents/jbr/Contents/Home"}
+if [[ -x $JDK/bin/javac ]]; then
+  mkdir -p "$OUT/java"
+  if "$JDK/bin/javac" --release 8 -Xlint:-options -d "$OUT/java" native/games/runtime/rondo/midp/tool/Patcher.java &&
+     "$JDK/bin/java" -cp "$OUT/java" native/tests/host/PatcherTest.java > "$OUT/patcher_test.log" 2>&1; then
+    echo "ok    patcher_test"
+  else
+    echo "FAIL  patcher_test"; tail -20 "$OUT/patcher_test.log" 2>/dev/null; failed=$((failed + 1))
+  fi
+  # the Games' sound: the level a sound is played at and how its voice is mixed (the classes with no Android in them)
+  mkdir -p "$OUT/java-voicing"
+  if "$JDK/bin/javac" --release 8 -Xlint:-options -d "$OUT/java-voicing" native/games/runtime/rondo/midp/Voicing.java \
+       native/games/runtime/rondo/midp/Voice.java native/games/runtime/rondo/midp/Clip.java native/tests/host/VoicingTest.java &&
+     "$JDK/bin/java" -cp "$OUT/java-voicing" rondo.midp.VoicingTest > "$OUT/voicing_test.log" 2>&1; then
+    echo "ok    voicing_test"
+  else
+    echo "FAIL  voicing_test"; tail -20 "$OUT/voicing_test.log" 2>/dev/null; failed=$((failed + 1))
+  fi
+fi
 # OpenSSL's libcrypto (the one-time codes' HMAC): Homebrew's on a Mac
 SSL=$(brew --prefix openssl 2>/dev/null || true)
 run spotify_test -I native -I $Y ${SSL:+-I"$SSL/include" -L"$SSL/lib"} native/direct/spotify_parse.cpp native/direct/json.cpp "$OUT/yy.o" \
