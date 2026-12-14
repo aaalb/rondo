@@ -105,6 +105,10 @@ class PlayerHost {
   void seekBy(int64_t deltaMs);
   void jumpTo(int index);
   void insertNext(const std::string& path);
+  // Up next: a song still to come (its queue index) out of the play order, or moved to play next
+  void dropUpcoming(int index);
+  void upcomingNext(int index);
+  void upcomingAfter(int index, int after);  // it plays right after `after` (the one heard, or one to come)
   void append(const std::string& path);
   void setShuffle(bool on);
   void setRepeat(int mode);
