@@ -330,6 +330,7 @@ export type SongInfo = {
   id: string;
   title: string;
   artist: string;
+  artists: string[]; // each one: a download writes an ARTIST tag for each
   albumArtist: string;
   album: string;
   albumId: string;
@@ -365,6 +366,7 @@ export function songInfo(videoId: string, row: Node | undefined, album?: Node): 
     id: videoId,
     title,
     artist: artists.length ? artists.join(", ") : text(n.author) || text(n.short_byline_text),
+    artists,
     albumArtist,
     album: albumName,
     albumId: n.album?.id ?? "",

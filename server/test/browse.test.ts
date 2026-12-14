@@ -216,7 +216,7 @@ describe("YouTube Music reducers", () => {
       type: "MusicResponsiveListItem", item_type: "song", id: `track${i}xxxxxx`.slice(0, 11), title: t, duration: { seconds: 200 },
     }));
     expect(songInfo("FM7ALFsOH4g", row, { header, contents: tracks })).toEqual({
-      id: "FM7ALFsOH4g", title: "All I Need", artist: "Radiohead", albumArtist: "Radiohead", album: "In Rainbows", albumId: "MPREb_R6C9lU4QEg2",
+      id: "FM7ALFsOH4g", title: "All I Need", artist: "Radiohead", artists: ["Radiohead"], albumArtist: "Radiohead", album: "In Rainbows", albumId: "MPREb_R6C9lU4QEg2",
       year: "2007", track: 5, tracks: 5, cover: thumbLink("https://i.ytimg.com/vi/x/544.jpg"), durationSec: 229,
     });
     // no album page: the row's own details

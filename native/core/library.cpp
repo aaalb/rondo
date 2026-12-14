@@ -112,10 +112,29 @@ Track fromName(const std::string& path, int64_t size, int64_t modified, bool vid
   return t;
 }
 
+// Track::artists in the database: one column, the names with a unit separator between
+std::string joinStored(const std::vector<std::string>& names) {
+  std::string out;
+  for (const std::string& n : names) out += (out.empty() ? "" : "\x1f") + n;
+  return out;
+}
+std::vector<std::string> splitStored(const std::string& s) {
+  std::vector<std::string> out;
+  size_t a = 0;
+  while (!s.empty() && a <= s.size()) {
+    size_t b = s.find('\x1f', a);
+    if (b == std::string::npos) b = s.size();
+    if (b > a) out.push_back(s.substr(a, b - a));
+    a = b + 1;
+  }
+  return out.size() > 1 ? out : std::vector<std::string>();
+}
+
 // a file's tags over its name-based entry
 void applyTags(Track& t, const Tags& g) {
   if (!g.title.empty()) t.title = g.title;
-  if (!g.artist.empty()) t.artist = g.artist;
+  t.artists.clear();
+  if (!g.artist.empty()) t.artist = g.artist, t.artists = g.artists;
   else if (!g.albumArtist.empty()) t.artist = g.albumArtist;
   if (!g.album.empty()) t.album = g.album;
   t.albumArtist = g.albumArtist, t.genre = g.genre;
@@ -365,10 +384,17 @@ bool Library::open(const char* path) {
                  " ALTER TABLE tracks ADD COLUMN disc INTEGER; ALTER TABLE tracks ADD COLUMN year INTEGER;"
                  " UPDATE tracks SET tagged = 0 WHERE video = 0; PRAGMA user_version = 2; COMMIT;",
                  nullptr, nullptr, nullptr);
+  // version 4 (multi-artist): each artist of a song whose tags name several separately; tags read again.
+  // (A test build's version 3 had no column yet: added when missing, an error when it's there already.)
+  if (version < 4) {
+    sqlite3_exec(db_, "ALTER TABLE tracks ADD COLUMN artists TEXT", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "BEGIN; UPDATE tracks SET tagged = 0 WHERE video = 0; PRAGMA user_version = 4; COMMIT;", nullptr,
+                 nullptr, nullptr);
+  }
   sqlite3_stmt* st = nullptr;
   sqlite3_prepare_v2(db_,
                      "SELECT path, size, modified, video, title, artist, album, track, duration, tagged, album_artist, genre,"
-                     " disc, year FROM tracks",
+                     " disc, year, artists FROM tracks",
                      -1, &st, nullptr);
   auto text = [&](int i) {
     const unsigned char* s = sqlite3_column_text(st, i);
@@ -386,6 +412,7 @@ bool Library::open(const char* path) {
     t.tagged = sqlite3_column_int(st, 9) != 0;
     t.albumArtist = text(10), t.genre = text(11);
     t.disc = sqlite3_column_int(st, 12), t.year = sqlite3_column_int(st, 13);
+    t.artists = splitStored(text(14));
     t.dirty = false;
     setKey(t);
     tracks_.push_back(std::move(t));
@@ -582,7 +609,7 @@ bool writeRows(sqlite3* db_, const std::vector<Track>& rows, const std::vector<s
   sqlite3_stmt* put = nullptr;
   sqlite3_prepare_v2(db_,
                      "INSERT OR REPLACE INTO tracks (path, size, modified, video, title, artist, album, track, duration,"
-                     " tagged, album_artist, genre, disc, year) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     " tagged, album_artist, genre, disc, year, artists) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      -1, &put, nullptr);
   for (const Track& t : rows) {
     sqlite3_bind_text(put, 1, t.path.c_str(), -1, SQLITE_STATIC);
@@ -600,6 +627,8 @@ bool writeRows(sqlite3* db_, const std::vector<Track>& rows, const std::vector<s
     sqlite3_bind_text(put, 12, t.genre.c_str(), -1, SQLITE_STATIC);
     sqlite3_bind_int(put, 13, t.disc);
     sqlite3_bind_int(put, 14, t.year);
+    std::string artists = joinStored(t.artists);
+    sqlite3_bind_text(put, 15, artists.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_step(put);
     sqlite3_reset(put);
   }
@@ -814,16 +843,21 @@ std::vector<Library::Group> group(const std::deque<Track>& tracks, By by) {
     // "Unknown artist" stays English here: it's the group's name, which opens, sorts and finds it; the
     // screens show it in the language spoken (shell/library_screens.cpp, groupTitle)
     std::string name = album ? t.album : by == By::Genre ? t.genre : (artist.empty() ? "Unknown artist" : artist);
-    // an album is its name and its album artist: "Greatest Hits" by two artists are two albums
-    std::string k = lower(name) + (album && !t.albumArtist.empty() ? "\x1f" + lower(t.albumArtist) : "");
-    auto it = at.find(k);
-    if (it == at.end()) {
-      at[k] = out.size();
-      out.push_back({name, {}});
-      keys.push_back(k);
-      it = at.find(k);
+    // Artists: a song whose tags name several artists one by one is under each of them
+    std::vector<std::string> one{name};
+    const std::vector<std::string>& names = by == By::Artist && t.artists.size() > 1 ? t.artists : one;
+    for (const std::string& n : names) {
+      // an album is its name and its album artist: "Greatest Hits" by two artists are two albums
+      std::string k = lower(n) + (album && !t.albumArtist.empty() ? "\x1f" + lower(t.albumArtist) : "");
+      auto it = at.find(k);
+      if (it == at.end()) {
+        at[k] = out.size();
+        out.push_back({n, {}});
+        keys.push_back(k);
+        it = at.find(k);
+      }
+      if (out[it->second].second.empty() || out[it->second].second.back() != &t) out[it->second].second.push_back(&t);
     }
-    out[it->second].second.push_back(&t);
   }
   std::vector<size_t> order(out.size());
   for (size_t i = 0; i < order.size(); i++) order[i] = i;

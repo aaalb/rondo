@@ -6,11 +6,15 @@
 // this); else the file is written again beside itself, with room to spare, and put in its place.
 #pragma once
 #include <string>
+#include <vector>
 
 namespace rondo {
 
 struct TagChanges {
   std::string title, artist, albumArtist, album, genre;  // "" leaves a field as it is
+  // two or more: the song's artists one by one, as YouTube Music lists them: an ARTIST field each
+  // (FLAC, Opus), TPE1's values (MP3); artist (all of them, ", " between) is MP4's ©ART
+  std::vector<std::string> artists;
   std::string lyrics;  // LRC (timed) or plain lines: FLAC's and Opus's LYRICS, MP3's USLT, MP4's ©lyr
   std::string comment;  // MP4's ©cmt, Opus's COMMENT (a YouTube Music download's link)
   std::string cover;    // a JPEG or PNG picture: MP4's covr, Opus's METADATA_BLOCK_PICTURE (FLAC and MP3 keep theirs)

@@ -734,7 +734,12 @@ std::string song(const std::string& videoId) {
     }
     if (!big.empty()) cover = big;
   }
+  // artists: each one, as the queue names them (a download writes an ARTIST tag for each)
+  std::string each;
+  for (const std::string& a : artists)
+    if (!a.empty()) each += std::string(each.empty() ? "" : ",") + quote(a);
   return "{\"id\":" + quote(videoId) + ",\"title\":" + quote(title) + ",\"artist\":" + quote(joinNames(artists)) +
+         ",\"artists\":[" + each + "]" +
          ",\"albumArtist\":" + quote(albumArtist) + ",\"album\":" + quote(album) + ",\"albumId\":" + quote(albumId) +
          ",\"year\":" + quote(year) + ",\"track\":" + std::to_string(number) + ",\"tracks\":" + std::to_string(tracks) +
          ",\"cover\":" + quote(cover.empty() ? "" : thumbLink(cover)) + ",\"durationSec\":" + std::to_string(seconds) + "}";
