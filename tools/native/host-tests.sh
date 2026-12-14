@@ -25,6 +25,8 @@ run organize_test -I native -I $Y native/core/organize.cpp native/core/fold.cpp 
 run subtitle_test -I native -I $Y native/core/subtitle_file.cpp native/core/lang.cpp "$OUT/yy.o" native/tests/host/subtitle_test.cpp
 run tag_write_test -Dpread64=pread -Dlseek64=lseek -Doff64_t=off_t -I native -I $Y native/core/tag_write.cpp native/core/tags.cpp \
   native/core/lyrics.cpp native/core/fold.cpp native/core/lang.cpp "$OUT/yy.o" native/tests/host/tag_write_test.cpp
+run artists_test -Dpread64=pread -Dlseek64=lseek -Doff64_t=off_t -I native -I $Y native/core/tag_write.cpp native/core/tags.cpp \
+  native/core/lyrics.cpp native/core/fold.cpp native/core/lang.cpp "$OUT/yy.o" native/tests/host/artists_test.cpp
 run api_method_test -Dpthread_cond_timedwait_monotonic_np=pthread_cond_timedwait -I native/core -I $Y native/core/api.cpp \
   native/core/net.cpp native/tests/host/api_method_test.cpp "$OUT/yy.o" -lcurl
 run lookup_test -I native -I $Y native/core/lookup.cpp native/core/fold.cpp "$OUT/yy.o" native/tests/host/lookup_test.cpp -lcurl

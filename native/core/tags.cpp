@@ -33,6 +33,25 @@ std::string trim(std::string s) {
   return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
+// The artists the tags name one by one: with two or more, each kept (once, case ignored) and artist
+// shows them all; with one, artist is that one, as before
+void setArtists(Tags& t, const std::vector<std::string>& values) {
+  std::vector<std::string> kept;
+  for (const std::string& v : values) {
+    bool have = v.empty();
+    for (const std::string& k : kept) have = have || !strcasecmp(k.c_str(), v.c_str());
+    if (!have) kept.push_back(v);
+  }
+  if (kept.size() < 2) {
+    if (kept.size() == 1) t.artist = kept[0];
+    t.artists.clear();
+    return;
+  }
+  t.artists = kept;
+  t.artist.clear();
+  for (const std::string& a : kept) t.artist += (t.artist.empty() ? "" : ", ") + a;
+}
+
 int trackNumber(const std::string& s) { return atoi(s.c_str()); }  // "3/12" -> 3
 // "2019", "2019-05-17", "2019-05-17T00:00:00": the year (0 when it isn't one)
 int yearOf(const std::string& s) {
@@ -83,6 +102,7 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& t) {
   if (at + 4 > n) return;
   uint32_t count = le32(p + at);
   at += 4;
+  std::vector<std::string> artists;  // every ARTIST, in order: one per artist when there are several
   for (uint32_t i = 0; i < count && at + 4 <= n; i++) {
     uint32_t len = le32(p + at);
     at += 4;
@@ -95,7 +115,7 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& t) {
     if (v.empty()) continue;
     // a repeated field: the last one wins, as in Android's reader (today's Rondo shows that one)
     if (!strcasecmp(key.c_str(), "TITLE")) t.title = v;
-    else if (!strcasecmp(key.c_str(), "ARTIST")) t.artist = v;
+    else if (!strcasecmp(key.c_str(), "ARTIST")) t.artist = v, artists.push_back(v);
     else if (!strcasecmp(key.c_str(), "ALBUMARTIST")) t.albumArtist = v;
     else if (!strcasecmp(key.c_str(), "ALBUM")) t.album = v;
     else if (!strcasecmp(key.c_str(), "TRACKNUMBER")) t.track = trackNumber(v);
@@ -103,6 +123,7 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& t) {
     else if (!strcasecmp(key.c_str(), "GENRE")) t.genre = v;
     else if (!strcasecmp(key.c_str(), "DATE") || (!strcasecmp(key.c_str(), "YEAR") && !t.year)) t.year = yearOf(v);
   }
+  setArtists(t, artists);
 }
 
 bool flac(int fd, uint64_t at, Tags& t) {
@@ -189,27 +210,37 @@ void appendUtf8(std::string& s, uint32_t cp) {
   }
 }
 
-// An ID3v2 text frame's value in UTF-8 (encodings 0 Latin-1, 1 UTF-16 with BOM, 2 UTF-16BE, 3 UTF-8).
-std::string id3Text(const uint8_t* f, size_t n) {
-  if (n < 1) return "";
+// An ID3v2 text frame's values in UTF-8 (encodings 0 Latin-1, 1 UTF-16 with BOM, 2 UTF-16BE, 3 UTF-8).
+// ID3v2.4 puts several values in one frame with a NUL between them (TPE1 naming several artists);
+// each comes back, "" ones left out.
+std::vector<std::string> id3Values(const uint8_t* f, size_t n) {
+  std::vector<std::string> values;
+  if (n < 1) return values;
   std::string out;
+  auto done = [&] {
+    std::string v = trim(out);
+    if (!v.empty()) values.push_back(v);
+    out.clear();
+  };
   int enc = f[0];
-  if (enc == 0) {
-    for (size_t i = 1; i < n && f[i]; i++) appendUtf8(out, f[i]);
-  } else if (enc == 3) {
-    size_t e = 1;
-    while (e < n && f[e]) e++;
-    out.assign((const char*)f + 1, e - 1);
+  if (enc == 0 || enc == 3) {
+    for (size_t i = 1; i < n; i++) {
+      if (!f[i]) done();
+      else if (enc == 0) appendUtf8(out, f[i]);
+      else out += char(f[i]);
+    }
   } else {
+    auto bom = [&](size_t at) { return at + 1 < n && ((f[at] == 0xff && f[at + 1] == 0xfe) || (f[at] == 0xfe && f[at + 1] == 0xff)); };
     size_t i = 1;
     bool le = false;
-    if (enc == 1 && n >= 3) {
-      le = f[1] == 0xff && f[2] == 0xfe;
-      i = 3;
-    }
+    if (enc == 1 && bom(1)) le = f[1] == 0xff, i = 3;
     for (; i + 1 < n; i += 2) {
       uint32_t u = le ? (f[i] | f[i + 1] << 8) : (f[i] << 8 | f[i + 1]);
-      if (!u) break;
+      if (!u) {
+        done();
+        if (enc == 1 && bom(i + 2)) le = f[i + 2] == 0xff, i += 2;  // the next value's own BOM
+        continue;
+      }
       if (u >= 0xd800 && u < 0xdc00 && i + 3 < n) {
         uint32_t lo = le ? (f[i + 2] | f[i + 3] << 8) : (f[i + 2] << 8 | f[i + 3]);
         u = 0x10000 + ((u - 0xd800) << 10) + (lo - 0xdc00);
@@ -218,7 +249,13 @@ std::string id3Text(const uint8_t* f, size_t n) {
       appendUtf8(out, u);
     }
   }
-  return trim(out);
+  done();
+  return values;
+}
+// its first value, as most frames have only one
+std::string id3Text(const uint8_t* f, size_t n) {
+  std::vector<std::string> v = id3Values(f, n);
+  return v.empty() ? std::string() : v[0];
 }
 
 bool id3(int fd, Tags& t, uint64_t* audioStart) {
@@ -237,7 +274,7 @@ bool id3(int fd, Tags& t, uint64_t* audioStart) {
     std::string id((const char*)&tag[p], 4);
     const uint8_t* f = &tag[p + 10];
     if (id == "TIT2") t.title = id3Text(f, len);
-    else if (id == "TPE1") t.artist = id3Text(f, len);
+    else if (id == "TPE1") setArtists(t, id3Values(f, len));
     else if (id == "TPE2") t.albumArtist = id3Text(f, len);
     else if (id == "TALB") t.album = id3Text(f, len);
     else if (id == "TRCK") t.track = trackNumber(id3Text(f, len));

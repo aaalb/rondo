@@ -170,7 +170,15 @@ void applyVorbis(std::vector<std::string>& fields, const TagChanges& c, bool com
     fields = kept;
   };
   set({"TITLE"}, c.title);
-  set({"ARTIST"}, c.artist);
+  if (c.artists.size() > 1) {
+    std::vector<std::string> kept;
+    for (const std::string& f : fields)
+      if (!fieldIs(f, "ARTIST")) kept.push_back(f);
+    for (const std::string& a : c.artists) kept.push_back("ARTIST=" + a);
+    fields = kept;
+  } else {
+    set({"ARTIST"}, c.artist);
+  }
   set({"ALBUMARTIST", "ALBUM ARTIST"}, c.albumArtist);
   set({"ALBUM"}, c.album);
   set({"GENRE"}, c.genre);
@@ -340,7 +348,24 @@ std::string id3(const std::string& path, int fd, const TagChanges& c) {
     frames.push_back({id, frame(id, body)});
   };
   text("TIT2", {}, c.title);
-  text("TPE1", {}, c.artist);
+  if (c.artists.size() > 1) {  // several values, a NUL between: UTF-8 in 2.4; Latin-1 or UTF-16 (a BOM each) in 2.3
+    drop({"TPE1"});
+    bool all = true;
+    for (const std::string& a : c.artists) all = all && ascii(a);
+    Bytes body;
+    body.push_back(version == 4 ? 3 : all ? 0 : 1);
+    for (size_t i = 0; i < c.artists.size(); i++) {
+      if (i) {
+        body.push_back(0);
+        if (version != 4 && !all) body.push_back(0);
+      }
+      if (version == 4 || all) append(body, c.artists[i]);
+      else append(body, utf16(c.artists[i]));
+    }
+    frames.push_back({"TPE1", frame("TPE1", body)});
+  } else {
+    text("TPE1", {}, c.artist);
+  }
   text("TPE2", {}, c.albumArtist);
   text("TALB", {}, c.album);
   text("TCON", {}, c.genre);

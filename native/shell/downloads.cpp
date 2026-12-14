@@ -131,6 +131,7 @@ std::map<std::string, ListLoad> g_loads;
 // the song being downloaded: what /music/song said, else what its row did
 struct SongInfo {
   std::string title, artist, albumArtist, album, cover;
+  std::vector<std::string> artists;  // /music/song's, one by one (an ARTIST tag each when there are several)
   int year = 0, track = 0, tracks = 0, seconds = -1;
 };
 SongInfo g_song;
@@ -771,6 +772,7 @@ void startSaving() {
     if (ok) {
       TagChanges t;
       t.title = s.title, t.artist = s.artist, t.albumArtist = !s.albumArtist.empty() ? s.albumArtist : s.artist, t.album = s.album;
+      if (s.artists.size() > 1) t.artists = s.artists;
       if (t.album.empty()) t.album = s.title;  // a single: the album Jellyfin files it under
       t.year = s.year, t.track = s.track, t.trackTotal = s.tracks, t.lyrics = lyrics;
       t.comment = "https://music.youtube.com/watch?v=" + id;
@@ -943,6 +945,11 @@ void startSong() {
         auto num = [&](const char* k) { return int(yyjson_get_num(yyjson_obj_get(r, k))); };
         if (!str("title").empty()) s.title = str("title");
         if (!str("artist").empty()) s.artist = str("artist");
+        yyjson_val* each = yyjson_obj_get(r, "artists");
+        size_t ai, amax;
+        yyjson_val* a;
+        if (yyjson_is_arr(each))
+          yyjson_arr_foreach(each, ai, amax, a) if (yyjson_is_str(a) && *yyjson_get_str(a)) s.artists.push_back(yyjson_get_str(a));
         s.albumArtist = str("albumArtist");
         if (!str("album").empty()) s.album = str("album");
         s.year = atoi(str("year").c_str());

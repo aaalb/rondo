@@ -27,6 +27,9 @@ struct Track {
   int64_t size = 0, modified = 0;  // modified: ms since 1970, like Java's File.lastModified()
   bool video = false;
   std::string title, artist, album;
+  // the artists one by one when the tags name several separately (Tags::artists): the song is listed
+  // under each in Artists; empty when there's one (artist has it)
+  std::vector<std::string> artists;
   std::string albumArtist, genre;  // "" not tagged
   int track = 0;
   int disc = 0, year = 0;  // 0: not tagged

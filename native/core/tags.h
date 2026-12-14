@@ -3,11 +3,15 @@
 // WavPack, AIFF, DSD...) come from a fallback reader (FFmpeg's, player/probe.h).
 #pragma once
 #include <string>
+#include <vector>
 
 namespace rondo {
 
 struct Tags {
   std::string title, artist, albumArtist, album, genre;
+  // the artists, one each, when the tags name several separately (several ARTIST fields, an ID3v2.4
+  // TPE1 with several values); artist then shows them all, ", " between. Empty when there's one.
+  std::vector<std::string> artists;
   int track = 0;
   int disc = 0;  // 0: not set
   int year = 0;  // 0: not set
