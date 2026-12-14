@@ -15,6 +15,7 @@
 #include <atomic>
 #include <deque>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -144,7 +145,7 @@ class Engine {
       order_.push_back(now);
       std::vector<int> rest;
       for (int i = 0; i < int(items_.size()); i++)
-        if (i != now && !dropped(i)) rest.push_back(i);
+        if (i != now && !dropped(i) && !shuffleSkip_.count(items_[size_t(i)])) rest.push_back(i);
       std::shuffle(rest.begin(), rest.end(), rng_);
       order_.insert(order_.end(), rest.begin(), rest.end());
       pos_ = 0;
@@ -248,6 +249,7 @@ class Engine {
   pthread_mutex_t mu_ = PTHREAD_MUTEX_INITIALIZER;  // everything below
   pthread_cond_t cv_ = PTHREAD_COND_INITIALIZER;
   std::vector<std::string> items_;
+  std::set<std::string> shuffleSkip_;  // songs Shuffle leaves out of the order (kShuffleSkip)
   std::vector<bool> dropped_;  // items taken out of the order by Up next (kDropUpcoming)
   std::vector<int> order_;
   int pos_ = -1;  // what the decoder works on is decodePos_; what is heard is heardPos_
@@ -822,6 +824,16 @@ void Engine::command(const std::vector<uint8_t>& m) {
       // (Add to queue changes what follows only when the queue's end was next.)
       bool endNext = std::any_of(markers_.begin(), markers_.end(), [](const Marker& m) { return m.pos < 0; });
       if (heardPos_ >= 0 && (type == kInsertNext ? pastHeard() : endNext)) restart(heardPos_, heard, playing_);
+      break;
+    }
+    case kShuffleSkip: {  // takes effect at the next shuffle (a queue played, Shuffle turned on)
+      shuffleSkip_.clear();
+      for (size_t at = 0; at < len;) {
+        size_t end = at;
+        while (end < len && p[end]) end++;
+        if (end > at) shuffleSkip_.emplace((const char*)p + at, end - at);
+        at = end + 1;
+      }
       break;
     }
     case kDropUpcoming:

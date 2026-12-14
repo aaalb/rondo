@@ -57,6 +57,7 @@ enum PlayerCommand : uint32_t {
   // Up next's edits, of a song still to come (i64 its queue index; the one heard or one before it: nothing)
   kDropUpcoming,  // it leaves the play order (it stays in the queue, out of the order, shuffled or not)
   kUpcomingNext,  // it moves to right after the one heard
+  kShuffleSkip,    // the paths Shuffle leaves out, each ending in a zero byte
   kUpcomingAfter,  // i64 its queue index, i64 another's (heard or still to come): it moves to right after that one
 };
 

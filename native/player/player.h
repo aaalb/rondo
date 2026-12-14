@@ -108,7 +108,8 @@ class PlayerHost {
   // Up next: a song still to come (its queue index) out of the play order, or moved to play next
   void dropUpcoming(int index);
   void upcomingNext(int index);
-  void upcomingAfter(int index, int after);  // it plays right after `after` (the one heard, or one to come)
+  void upcomingAfter(int index, int after);
+  void shuffleSkip(const std::vector<std::string>& paths);  // the songs Shuffle leaves out  // it plays right after `after` (the one heard, or one to come)
   void append(const std::string& path);
   void setShuffle(bool on);
   void setRepeat(int mode);
