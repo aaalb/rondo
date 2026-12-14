@@ -102,6 +102,7 @@ class PlayerHost {
   void seekBy(int64_t deltaMs);
   void jumpTo(int index);
   void insertNext(const std::string& path);
+  void shuffleSkip(const std::vector<std::string>& paths);  // the songs Shuffle leaves out
   void append(const std::string& path);
   void setShuffle(bool on);
   void setRepeat(int mode);

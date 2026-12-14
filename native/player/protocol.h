@@ -54,6 +54,7 @@ enum PlayerCommand : uint32_t {
   kAbsoluteBt,
   kAbsoluteStep,  // i32 the step the headphones' own buttons set (synced)
   kFade,   // i32 ms: the sound fades out over that long and stays silent (the sleep timer pauses after); 0: back now
+  kShuffleSkip,  // the paths Shuffle leaves out, each ending in a zero byte
 };
 
 inline bool readFully(int fd, void* buf, size_t n) {

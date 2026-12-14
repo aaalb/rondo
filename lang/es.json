@@ -711,6 +711,7 @@
     "playlists.song.playNext": "Reproducir a continuación",
     "playlists.song.playNow": "Reproducir ahora",
     "playlists.song.remove": "Quitar de la lista",
+    "playlists.song.shuffleSkip": "Saltar en aleatorio",
     "playlists.songCount": {
       "one": "{count} canción",
       "other": "{count} canciones"

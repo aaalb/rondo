@@ -7,6 +7,7 @@
 #include <random>
 
 #include "../ui/keyboard.h"
+#include "shuffle_skip.h"
 #include "app.h"
 #include "downloads.h"
 #include "screens.h"
@@ -221,6 +222,13 @@ class LocalSongMenuScreen : public RenderedList {
     Row* add = entry(tr("playlists.addTo"), [path] { g_app->push(makeAddToPlaylist({path})); });
     add->tile = &tiles::playlists;
     add->chevron = true;
+    bool skip = shuffleSkips(path);
+    Row* sk = entry(tr("playlists.song.shuffleSkip"), [this, path, skip] {
+      setShuffleSkip(path, !skip);
+      render();
+    });
+    sk->tile = &tiles::shuffle;
+    sk->trailing = skip ? tr("common.on") : tr("common.off");
     if (!playlist_.empty()) {
       Playlist p;
       std::vector<std::string> paths;
@@ -392,7 +400,7 @@ class PlaylistScreen : public RenderedList {
     shuffle.enabled = !items.empty();
     shuffle.onSelect = [items] {
       std::vector<std::string> s = items;
-      std::shuffle(s.begin(), s.end(), std::mt19937(std::random_device{}()));
+      shuffleForPlay(s);
       playNow(s, 0);
     };
     rows.push_back(shuffle);

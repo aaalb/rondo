@@ -121,6 +121,11 @@ void PlayerHost::insertNext(const std::string& path) {
   queue_.push_back(path);
   send(kInsertNext, path.data(), uint32_t(path.size()));
 }
+void PlayerHost::shuffleSkip(const std::vector<std::string>& paths) {
+  std::string b;
+  for (const auto& p : paths) b += p, b += '\0';
+  send(kShuffleSkip, b.data(), uint32_t(b.size()));
+}
 void PlayerHost::append(const std::string& path) {
   queue_.push_back(path);
   send(kAppend, path.data(), uint32_t(path.size()));
