@@ -1317,6 +1317,8 @@
     "songList.httpStatus": "HTTP {status} for {path}",
     "songList.leastRoom": "the least room",
     "songList.mostRoom": "the most room",
+    "songList.move": "Move",
+    "songList.moveHint": "Turn to move it · center to drop",
     "songList.noServer": "couldn't reach the server",
     "songList.noServerYet": "No server yet.\nConnect one in Settings › Server.",
     "songList.noWifi": "No Wi-Fi connection.\nConnect in Settings › Wi-Fi, then press center.",
@@ -1327,6 +1329,7 @@
       "one": "Queue · {count} song",
       "other": "Queue · {count} songs"
     },
+    "songList.removeFromUpNext": "Remove from Up next",
     "songList.repeat": "Repeat",
     "songList.repeatAll": "All",
     "songList.repeatOne": "One",

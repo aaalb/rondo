@@ -399,78 +399,185 @@ void MusicListScreen::draw(Env& e, float w, float h) {
 namespace {
 
 // QueueScreen: Up next, with shuffle and repeat (Now Playing's options).
-class QueueScreen : public MusicListScreen {
+// Up next (Now Playing's options): the queue as the player follows it, from the song heard on, in a
+// shell list like the library's. Center plays that song; held, Play next or Remove from Up next. With
+// Repeat all, the songs before the one heard follow after the last.
+class QueueScreen : public ShellListScreen {
  public:
-  QueueScreen() : MusicListScreen(tr("songList.upNext")) {
-    PlayerState s = g_player.state();
-    shuffle_ = s.shuffle != 0, repeat_ = s.repeat;
+  QueueScreen() : ShellListScreen(tr("songList.upNext")) { render(); }
+  // Move (a song held): the song rides the wheel up and down among those still to come; center puts
+  // it there, Menu leaves it where it was
+  void startMove(int index) {
+    auto it = std::find(items_.begin(), items_.end(), index);
+    if (it == items_.end() || it == items_.begin()) return;
+    int j = int(it - items_.begin());
+    if (j >= forward_) return;
+    moving_ = j, movingIndex_ = index;
+    list_.selectIndex(first_ + j);
+  }
+  bool onAction(Action a, int steps) override {
+    if (moving_ < 0) return ShellListScreen::onAction(a, steps);
+    switch (a) {
+      case Action::Down:
+      case Action::Up: {
+        int dir = a == Action::Down ? 1 : -1;
+        for (int n = 0; n < std::max(1, steps); n++) {
+          int to = moving_ + dir;
+          if (to < 1 || to >= forward_) break;  // below the song heard, above the end (or Repeat all's turn)
+          std::swap(items_[size_t(moving_)], items_[size_t(to)]);
+          moving_ = to;
+        }
+        list_.selectIndex(first_ + moving_);
+        return true;
+      }
+      case Action::Select: {
+        int after = items_[size_t(moving_ - 1)];
+        moving_ = -1;
+        g_player.upcomingAfter(movingIndex_, after);
+        return true;  // tick() draws the new order once the player has it
+      }
+      case Action::Back:
+        moving_ = -1;
+        render();
+        return true;
+      case Action::LongSelect:
+      case Action::LongSelectEnd:
+        return true;
+      default:
+        return false;
+    }
+  }
+  bool tick(int64_t) override {
+    if (moving_ >= 0) {  // the song heard changed meanwhile: the move is off
+      if (g_player.state().trackSerial == serial_) return false;
+      moving_ = -1;
+    }
+    PlayerState s = g_player.state(true);
+    uint64_t key = orderKey(s);
+    if (key == key_) return false;
     render();
+    return true;
   }
 
  private:
+  static uint64_t orderKey(const PlayerState& s) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(uint32_t(s.pos)), mix(uint32_t(s.count)), mix(uint32_t(s.shuffle)), mix(uint32_t(s.repeat)), mix(s.trackSerial);
+    for (int i = 0; i < s.count && i < kMaxQueue; i++) mix(uint32_t(s.order[i]));
+    return h;
+  }
   void render() {
+    PlayerState s = g_player.state(true);
+    key_ = orderKey(s);
+    serial_ = s.trackSerial;
     if (!g_player.active()) return list_.setMessage(tr("songList.nothingPlaying"));
-    PlayerState s = g_player.state();
-    current_ = s.index;
+    const auto& q = g_player.queue();
+    // the order from the song heard on (the order holds only the songs still in it)
+    std::vector<int> next;
+    int n = std::min<int>(s.count, kMaxQueue);
+    for (int i = std::max(0, s.pos); i < n; i++) next.push_back(s.order[i]);
+    forward_ = int(next.size());
+    if (s.repeat == 1)
+      for (int i = 0; i < s.pos && i < n; i++) next.push_back(s.order[i]);
+    if (std::any_of(next.begin(), next.end(), [&](int k) { return k < 0 || size_t(k) >= q.size(); })) return list_.setMessage(tr("songList.nothingPlaying"));
+    items_ = next;
     std::vector<Row> rows;
     Row sh;
     sh.title = tr("library.shuffle");
-    sh.trailing = shuffle_ ? tr("common.on") : tr("common.off");
+    sh.trailing = s.shuffle ? tr("common.on") : tr("common.off");
     sh.tile = &tiles::shuffle;
-    sh.onSelect = [this] {
-      shuffle_ = !shuffle_;
-      g_player.setShuffle(shuffle_);
-      render();
+    sh.onSelect = [] {
+      g_player.setShuffle(!g_player.state().shuffle);
     };
     rows.push_back(sh);
     Row rp;
     rp.title = tr("songList.repeat");
-    rp.trailing = repeat_ == 1 ? tr("songList.repeatAll") : repeat_ == 2 ? tr("songList.repeatOne") : tr("common.off");
+    rp.trailing = s.repeat == 1 ? tr("songList.repeatAll") : s.repeat == 2 ? tr("songList.repeatOne") : tr("common.off");
     rp.tile = &tiles::repeat;
-    rp.onSelect = [this] {
-      repeat_ = repeat_ == 0 ? 1 : repeat_ == 1 ? 2 : 0;
-      g_player.setRepeat(repeat_);
-      render();
+    rp.onSelect = [] {
+      int r = g_player.state().repeat;
+      g_player.setRepeat(r == 0 ? 1 : r == 1 ? 2 : 0);
     };
     rows.push_back(rp);
-    const auto& q = g_player.queue();
     Row head;
     head.header = true;
-    head.title = tr("songList.queueHeader", {{"count", q.size()}});
+    head.title = tr("songList.queueHeader", {{"count", next.size()}});
     rows.push_back(head);
-    for (size_t i = 0; i < q.size(); i++) {
+    first_ = int(rows.size());
+    for (size_t j = 0; j < next.size(); j++) {
       Row r;
-      r.onSelect = [i] {
-        g_player.jumpTo(int(i));
+      int k = next[j];
+      bool heard = j == 0 && k == s.index;
+      r.onSelect = [k, heard] {
+        if (!heard) g_player.jumpTo(k);
         g_app->pop();
       };
+      bool movable = int(j) < forward_;
+      if (!heard) r.onLongSelect = [this, k, movable] { g_app->push(std::unique_ptr<Screen>(new UpcomingMenu(this, k, movable))); };
       rows.push_back(std::move(r));
     }
-    first_ = 3;
-    // 821 songs: each row's text and artwork are filled in when it is drawn
+    // each row's text and artwork filled in when it is drawn (a queue of 821 songs costs nothing)
     list_.fill = [this](int i, Row& r) {
       if (i < first_) return;
-      size_t k = size_t(i - first_);
+      size_t j = size_t(i - first_);
       const auto& queue = g_player.queue();
-      if (k >= queue.size()) return;
-      SongInfo song = songInfo(queue[k]);
+      if (j >= items_.size() || size_t(items_[j]) >= queue.size()) return;
+      const std::string& path = queue[size_t(items_[j])];
+      SongInfo song = songInfo(path);
       r.title = song.title;
       r.subtitle = song.subtitle;
-      r.thumb = artOf(queue[k], 0);  // a streamed song's thumbnail, a card song's file
-      r.song = queue[k];
-      if (int(k) == current_) {
-        r.trailing = tr("songList.playing");
-      } else if (const Item* it = isStream(queue[k]) ? streamItem(queue[k]) : nullptr) {
-        r.trailing = it->durationSec >= 0 ? formatTime(it->durationSec) : "";
-      } else if (const Track* t = g_library.find(queue[k])) {
-        r.trailing = t->durationSec >= 0 ? formatTime(t->durationSec) : "";
-      }
+      r.thumb = artOf(path, 0);
+      r.song = path;
+      if (int(j) == moving_) r.subtitle = tr("songList.moveHint");
+      if (j == 0) r.trailing = tr("songList.playing");
+      else if (const Item* it = isStream(path) ? streamItem(path) : nullptr) r.trailing = it->durationSec >= 0 ? formatTime(it->durationSec) : "";
+      else if (const Track* t = g_library.find(path)) r.trailing = t->durationSec >= 0 ? formatTime(t->durationSec) : "";
     };
     list_.setRows(std::move(rows), true);
   }
 
-  bool shuffle_ = false;
-  int repeat_ = 0, current_ = -1, first_ = 3;
+  // a song still to come, held: Play next, Remove from Up next
+  class UpcomingMenu : public ShellListScreen {
+   public:
+    UpcomingMenu(QueueScreen* queue, int index, bool movable) : ShellListScreen(songInfo(g_player.queue()[size_t(index)]).title) {
+      std::vector<Row> rows;
+      if (movable) {
+        Row m;
+        m.title = tr("songList.move");
+        m.tile = &tiles::moveTo;
+        m.onSelect = [queue, index] {
+          g_app->pop();  // back to Up next, the song in hand
+          queue->startMove(index);
+        };
+        rows.push_back(m);
+      }
+      Row a;
+      a.title = tr("playlists.song.playNext");
+      a.tile = &tiles::nowPlaying;
+      a.onSelect = [index] {
+        g_player.upcomingNext(index);
+        g_app->pop();
+      };
+      rows.push_back(a);
+      Row b;
+      b.title = tr("songList.removeFromUpNext");
+      b.tile = &tiles::del;
+      b.onSelect = [index] {
+        g_player.dropUpcoming(index);
+        g_app->pop();
+      };
+      rows.push_back(b);
+      list_.setRows(std::move(rows));
+    }
+  };
+
+  std::vector<int> items_;  // each song row's queue index
+  int forward_ = 0;         // the rows from the song heard to the order's end (after them, Repeat all's turn)
+  int moving_ = -1, movingIndex_ = -1;  // Move: the row the song is at now, and its queue index
+  uint32_t serial_ = 0;
+  uint64_t key_ = 0;
+  int first_ = 3;
 };
 
 }  // namespace

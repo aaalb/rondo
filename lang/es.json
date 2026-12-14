@@ -1048,6 +1048,8 @@
     "songList.httpStatus": "HTTP {status} en {path}",
     "songList.leastRoom": "menos espacio",
     "songList.mostRoom": "más espacio",
+    "songList.move": "Mover",
+    "songList.moveHint": "Gira para moverla · centro para soltarla",
     "songList.noServer": "no se pudo conectar con el servidor",
     "songList.noServerYet": "Aún no hay servidor.\nConecta uno en Ajustes › Servidor.",
     "songList.noWifi": "Sin conexión Wi-Fi.\nConéctate en Ajustes › Wi-Fi y pulsa el botón central.",
@@ -1058,6 +1060,7 @@
       "one": "Cola · {count} canción",
       "other": "Cola · {count} canciones"
     },
+    "songList.removeFromUpNext": "Quitar de A continuación",
     "songList.repeat": "Repetir",
     "songList.repeatAll": "Todas",
     "songList.repeatOne": "Una",
