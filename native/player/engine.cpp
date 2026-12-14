@@ -135,6 +135,7 @@ class Engine {
     if (repeat_ == 1 && !order_.empty()) return 0;
     return -1;
   }
+  bool dropped(int i) const { return size_t(i) < dropped_.size() && dropped_[size_t(i)]; }
   void rebuildOrder() {
     if (items_.empty()) return;
     int now = pos_ >= 0 && pos_ < int(order_.size()) ? order_[pos_] : 0;
@@ -143,13 +144,14 @@ class Engine {
       order_.push_back(now);
       std::vector<int> rest;
       for (int i = 0; i < int(items_.size()); i++)
-        if (i != now) rest.push_back(i);
+        if (i != now && !dropped(i)) rest.push_back(i);
       std::shuffle(rest.begin(), rest.end(), rng_);
       order_.insert(order_.end(), rest.begin(), rest.end());
       pos_ = 0;
     } else {
-      for (int i = 0; i < int(items_.size()); i++) order_.push_back(i);
-      pos_ = now;
+      for (int i = 0; i < int(items_.size()); i++)
+        if (i == now || !dropped(i)) order_.push_back(i);
+      pos_ = int(std::find(order_.begin(), order_.end(), now) - order_.begin());
     }
   }
 
@@ -246,6 +248,7 @@ class Engine {
   pthread_mutex_t mu_ = PTHREAD_MUTEX_INITIALIZER;  // everything below
   pthread_cond_t cv_ = PTHREAD_COND_INITIALIZER;
   std::vector<std::string> items_;
+  std::vector<bool> dropped_;  // items taken out of the order by Up next (kDropUpcoming)
   std::vector<int> order_;
   int pos_ = -1;  // what the decoder works on is decodePos_; what is heard is heardPos_
   bool shuffle_ = false;
@@ -499,7 +502,7 @@ void Engine::command(const std::vector<uint8_t>& m) {
       endFade();
       uint32_t start = 0;
       if (len >= 4) memcpy(&start, p, 4);
-      items_.clear();
+      items_.clear(), dropped_.clear();
       for (size_t at = 4; at < len;) {
         size_t end = at;
         while (end < len && p[end]) end++;
@@ -531,7 +534,7 @@ void Engine::command(const std::vector<uint8_t>& m) {
       if (type == kPlayBook) memcpy(&speed, p + 13, 4);
       speed_ = std::max(25, std::min(400, int(speed)));
       endFade();
-      items_.clear();
+      items_.clear(), dropped_.clear();
       for (size_t i = head; i < len;) {
         size_t end = i;
         while (end < len && p[end]) end++;
@@ -587,7 +590,7 @@ void Engine::command(const std::vector<uint8_t>& m) {
       released_ = false;  // a new queue (kPlayBook says why)
       speed_ = 100;
       endFade();
-      items_ = {sound};
+      items_ = {sound}, dropped_.clear();
       order_ = {0};
       pos_ = 0;
       restart(0, 0, true);
@@ -610,7 +613,7 @@ void Engine::command(const std::vector<uint8_t>& m) {
       if (videoOn_) {
         videoOn_ = false;
         video_.stop();
-        items_.clear();
+        items_.clear(), dropped_.clear();
         order_.clear();
         pos_ = -1;
         restart(-1, 0, false);
@@ -804,7 +807,7 @@ void Engine::command(const std::vector<uint8_t>& m) {
     case kAppend: {
       std::string path = text();
       if (items_.empty()) {
-        items_ = {path};
+        items_ = {path}, dropped_.clear();
         order_ = {0};
         restart(0, 0, true);
         break;
@@ -819,6 +822,35 @@ void Engine::command(const std::vector<uint8_t>& m) {
       // (Add to queue changes what follows only when the queue's end was next.)
       bool endNext = std::any_of(markers_.begin(), markers_.end(), [](const Marker& m) { return m.pos < 0; });
       if (heardPos_ >= 0 && (type == kInsertNext ? pastHeard() : endNext)) restart(heardPos_, heard, playing_);
+      break;
+    }
+    case kDropUpcoming:
+    case kUpcomingNext:
+    case kUpcomingAfter: {
+      int32_t index = int32_t(i64());
+      int64_t after64 = -1;
+      if (type == kUpcomingAfter && len >= 16) memcpy(&after64, p + 8, 8);
+      int32_t after = int32_t(after64);
+      auto it = std::find(order_.begin(), order_.end(), index);
+      int at = int(it - order_.begin());
+      if (it == order_.end() || heardPos_ < 0 || at <= heardPos_) break;  // only what is still to come
+      if (type == kUpcomingNext && at == heardPos_ + 1) break;
+      if (type == kUpcomingAfter) {
+        auto a = std::find(order_.begin(), order_.end(), after);
+        if (a == order_.end() || after == index || int(a - order_.begin()) < heardPos_) break;
+        if (a + 1 == it) break;  // already there
+      }
+      order_.erase(it);
+      if (type == kUpcomingAfter) {
+        order_.insert(std::find(order_.begin(), order_.end(), after) + 1, index);
+      } else if (type == kDropUpcoming) {
+        if (dropped_.size() < items_.size()) dropped_.resize(items_.size(), false);
+        dropped_[size_t(index)] = true;
+      } else {
+        order_.insert(order_.begin() + heardPos_ + 1, index);
+      }
+      // what follows the song heard may be in the stream already: decode again from where it is heard
+      if (pastHeard()) restart(heardPos_, heard, playing_);
       break;
     }
     case kShuffle: {

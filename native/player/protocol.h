@@ -54,6 +54,10 @@ enum PlayerCommand : uint32_t {
   kAbsoluteBt,
   kAbsoluteStep,  // i32 the step the headphones' own buttons set (synced)
   kFade,   // i32 ms: the sound fades out over that long and stays silent (the sleep timer pauses after); 0: back now
+  // Up next's edits, of a song still to come (i64 its queue index; the one heard or one before it: nothing)
+  kDropUpcoming,  // it leaves the play order (it stays in the queue, out of the order, shuffled or not)
+  kUpcomingNext,  // it moves to right after the one heard
+  kUpcomingAfter,  // i64 its queue index, i64 another's (heard or still to come): it moves to right after that one
 };
 
 inline bool readFully(int fd, void* buf, size_t n) {
