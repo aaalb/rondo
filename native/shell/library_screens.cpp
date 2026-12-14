@@ -11,6 +11,7 @@
 #include "../core/fold.h"
 
 #include "../ui/keyboard.h"
+#include "artist_pictures.h"
 #include "app.h"
 #include "screens.h"
 #include "video_places.h"
@@ -244,6 +245,11 @@ class LocalGroupsScreen : public LetterListScreen {
   LocalGroupsScreen(std::string title, std::vector<Library::Group> groups, Scope scope) : LetterListScreen(std::move(title)) {
     std::vector<Row> rows{searchRow(scope)};
     groups_ = std::move(groups);
+    if (scope == Scope::Artists) {  // the pictures missing asked of YouTube Music, for the next time
+      std::vector<std::string> names;
+      for (const auto& g : groups_) names.push_back(g.first);
+      artistPicturesWant(names);
+    }
     for (size_t i = 0; i < groups_.size(); i++) {
       const auto& g = groups_[i];
       Row r;
@@ -255,7 +261,14 @@ class LocalGroupsScreen : public LetterListScreen {
         r.subtitle = by + (year ? (by.empty() ? "" : " \xc2\xb7 ") + std::to_string(year) : "");
       }
       r.trailing = std::to_string(g.second.size());
-      if (!g.second.empty()) r.thumb = g.second.front()->path;
+      // an artist: its own picture (Music/Artists, shell/artist_pictures.h), else the artists' icon,
+      // never one of its albums' covers
+      if (scope == Scope::Artists) {
+        r.thumb = artistPicture(g.first);
+        if (r.thumb.empty()) r.tile = &tiles::artists;
+      } else if (!g.second.empty()) {
+        r.thumb = g.second.front()->path;
+      }
       r.chevron = true;
       r.onSelect = [this, i, scope] { g_app->push(openGroup(groupTitle(groups_[i].first), groups_[i].second, scope == Scope::Artists, false)); };
       rows.push_back(std::move(r));
@@ -543,7 +556,12 @@ class LibrarySearchScreen : public Screen {
     for (const Track* t : g.second) paths.push_back(t->path);
     bool all = !addTo_.empty() && std::all_of(paths.begin(), paths.end(), [&](const std::string& p) { return added_.count(p); });
     r.trailing = all ? tr("library.added") : !addTo_.empty() ? tr("library.addCount", {{"count", g.second.size()}}) : std::to_string(g.second.size());
-    if (!g.second.empty()) r.thumb = g.second.front()->path;
+    if (artist) {  // as in Artists: its own picture, else the icon (no album cover stands for an artist)
+      r.thumb = artistPicture(g.first);
+      if (r.thumb.empty()) r.tile = &tiles::artists;
+    } else if (!g.second.empty()) {
+      r.thumb = g.second.front()->path;
+    }
     r.chevron = addTo_.empty();
     auto tracks = g.second;
     std::string name = groupTitle(g.first);
