@@ -709,6 +709,7 @@
     "playlists.song.playNext": "Play next",
     "playlists.song.playNow": "Play now",
     "playlists.song.remove": "Remove from playlist",
+    "playlists.song.shuffleSkip": "Skip when shuffling",
     "playlists.songCount": {
       "one": "{count} song",
       "other": "{count} songs"

@@ -12,6 +12,7 @@
 
 #include "../ui/keyboard.h"
 #include "artist_pictures.h"
+#include "shuffle_skip.h"
 #include "app.h"
 #include "screens.h"
 #include "video_places.h"
@@ -139,8 +140,7 @@ class LocalSongsScreen : public LetterListScreen {
   static void playShuffled(const std::vector<const Track*>& tracks) {
     std::vector<std::string> paths;
     for (const Track* t : tracks) paths.push_back(t->path);
-    static std::mt19937 rng(uint32_t(time(nullptr)));
-    std::shuffle(paths.begin(), paths.end(), rng);
+    shuffleForPlay(paths);
     g_player.playQueue(paths, 0);
     openNowPlaying();
   }
@@ -691,8 +691,7 @@ class MusicSectionScreen : public ShellListScreen {
     add(tr("library.shuffleSongs"), tiles::shuffle, std::to_string(songs), false, songs != 0, [] {
       std::vector<std::string> paths;
       for (const Track* t : g_library.songs()) paths.push_back(t->path);
-      static std::mt19937 rng(uint32_t(time(nullptr)));
-      std::shuffle(paths.begin(), paths.end(), rng);
+      shuffleForPlay(paths);
       g_player.playQueue(paths, 0);
       openNowPlaying();
     });

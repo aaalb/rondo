@@ -145,6 +145,11 @@ void PlayerHost::upcomingAfter(int index, int after) {
   int64_t b[2] = {index, after};
   send(kUpcomingAfter, b, 16);
 }
+void PlayerHost::shuffleSkip(const std::vector<std::string>& paths) {
+  std::string b;
+  for (const auto& p : paths) b += p, b += '\0';
+  send(kShuffleSkip, b.data(), uint32_t(b.size()));
+}
 void PlayerHost::append(const std::string& path) {
   queue_.push_back(path);
   send(kAppend, path.data(), uint32_t(path.size()));

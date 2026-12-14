@@ -41,6 +41,7 @@
 #include "../../platform/usb_drive.h"
 #include "../../platform/power.h"
 #include "../../platform/haptics.h"
+#include "../../shell/shuffle_skip.h"
 #include "../../shell/dashboard.h"
 #include "../../shell/downloads.h"
 #include "../../shell/main_queue.h"
@@ -302,6 +303,7 @@ int main(int argc, char** argv) {
   }
   loader.configure(apiBase(), apiToken(), serverUrl(), serverToken());
   g_player.configure(apiBase(), apiToken());
+  shuffleSkipLoad();  // the songs Shuffle leaves out, before the queue comes back
   resumeRestore();  // the queue as Rondo left it (a restart, a crash)
   // Settings › Server connected to another server or took a token: everything that talks to it
   g_onServerChanged = [&] {
