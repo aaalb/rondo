@@ -3,6 +3,7 @@
 // follows YouTube's and isn't edited here.
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { api, del, get, isPairing, post, reason, type ApiError } from '../../lib/api';
+import { dragRow, moved } from '../../lib/drag';
 import { collator, fileName, fmtDur, fold } from '../../lib/format';
 import { html, L, t, th } from '../../lib/i18n';
 import { onPairAgain, setPlayer, type Player } from '../../lib/state';
@@ -11,6 +12,7 @@ import { Icon } from '../../ui/icons';
 import { confirmSheet, Html, openSheet, promptSheet } from '../../ui/sheet';
 import { toast } from '../../ui/toast';
 import { deleteListSheet } from '../youtube/Downloads';
+import { SortNum } from './Songs';
 import { isPlaying, library, loadLibrary, onForgetPlaylists, query, shufflePaths, songByPath, type Song } from './state';
 
 export type Playlist = { name: string; title?: string; paths: string[]; missing: number; durationSec?: number; cover?: string; youtube?: boolean; ytId?: string };
@@ -78,19 +80,22 @@ async function playList(name: string, paths: string[], from?: string) {
 const matches = (q: string, s: string) => { const w = fold(q.trim()); return !w || w.split(/\s+/).every((x) => fold(s).includes(x)); };
 
 // a song row in a playlist (or a smart one)
-function SongRow(props: { path: string; acts?: any; onPlay: () => void; class?: string }) {
+function SongRow(props: { path: string; acts?: any; onPlay: () => void; class?: string; num?: number; onGrip?: (e: PointerEvent) => void }) {
   const s = () => songByPath(props.path);
   return (
     <Show when={s()} fallback={
-      <div class="song pl-song is-missing" role="listitem">
+      <div class={['song', 'pl-song', 'is-missing', { 'is-numbered': props.num !== undefined }]} role="listitem" data-sort={props.onGrip ? '' : undefined}>
+        <Show when={props.num !== undefined}><SortNum num={props.num!} onGrip={props.onGrip} /></Show>
         <span class="art"><Icon name="note" /></span>
         <span class="s-main"><span class="s-title">{fileName(props.path)}</span><span class="s-sub">{t('playlists.notOnCard')}</span></span>
         <span class="s-acts">{props.acts}</span>
       </div>
     }>
       {(song) => (
-        <div class={['song', props.class, { 'is-playing': isPlaying(song()) }]} role="listitem" onClick={(e) => { if (!(e.target as Element).closest('button')) props.onPlay(); }}>
-          <Art url={song().art ? artUrl(props.path, 96) : null} glyph="note" lazy />
+        <div class={['song', props.class, { 'is-playing': isPlaying(song()), 'is-numbered': props.num !== undefined }]} role="listitem" data-sort={props.onGrip ? '' : undefined}
+          onClick={(e) => { if (!(e.target as Element).closest('button, .s-num')) props.onPlay(); }}>
+          <Show when={props.num !== undefined}><SortNum num={props.num!} onGrip={props.onGrip} /></Show>
+          <Art url={song().art ? artUrl(props.path, 96, song().modified) : null} glyph="note" lazy />
           <span class="s-main"><span class="s-title">{song().title || fileName(props.path)}</span><span class="s-sub">{[song().artist, song().album].filter(Boolean).join(' · ')}</span></span>
           <span class="s-time">{fmtDur(song().durationSec)}</span>
           <Show when={props.acts}><span class="s-acts">{props.acts}</span></Show>
@@ -220,7 +225,8 @@ function PlaylistView(props: { p: Playlist }) {
           : <div class="lib-empty"><h3>{t('playlists.noSongsYet')}</h3><p>{t('playlists.noSongsYetText')}</p></div>
       }>
         {(path, i) => (
-          <SongRow path={path()} class="pl-song" onPlay={() => void playList(name(), p().paths, path())} acts={
+          <SongRow path={path()} class="pl-song" num={i + 1} onGrip={yt() ? undefined : (e) => dragRow(e, (from, to) => void savePlaylist(p().name, { paths: moved(p().paths, from, to) }))}
+            onPlay={() => void playList(name(), p().paths, path())} acts={
             <Show when={!yt()}>
               <button class="ib ib-sm" type="button" aria-label={t('common.moveUp')} disabled={i === 0} onClick={() => void move(i, -1)}><Icon name="up" /></button>
               <button class="ib ib-sm" type="button" aria-label={t('common.moveDown')} disabled={i === p().paths.length - 1} onClick={() => void move(i, 1)}><Icon name="down" /></button>

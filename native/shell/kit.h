@@ -22,6 +22,9 @@
 namespace rondo::shell {
 using namespace rondo::ui;
 
+// the shell's pictures (apps/rondo/main.cpp sets it): the dashboard tells it of a song's new cover
+extern Covers* g_pictures;
+
 // What a screen draws with.
 struct Env {
   Canvas& c;

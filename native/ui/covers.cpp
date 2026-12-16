@@ -158,6 +158,21 @@ bool Covers::pump(int64_t now, int max) {
   return more;
 }
 
+void Covers::forget(const std::string& path) {
+  for (auto it = map_.begin(); it != map_.end();) {
+    Entry& e = it->second;
+    if (e.path != path) {
+      ++it;
+      continue;
+    }
+    if (e.state == kReady && !e.cpuOnly) {
+      bytes_ -= e.bytes;
+      pool_[uint32_t(e.tex.w) << 16 | uint32_t(e.tex.h)].push_back(e.tex);
+    }
+    it = map_.erase(it);  // one loading: its answer finds no entry and is let go
+  }
+}
+
 void Covers::evict() {
   const size_t kBudget = 20u << 20;  // of the 24 MB texture budget
   while (bytes_ > kBudget) {

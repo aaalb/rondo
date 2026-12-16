@@ -21,12 +21,13 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   const headers: Record<string, string> = {};
   const session = hooks.session();
   if (session) headers['X-Rondo-Session'] = session;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const raw = body instanceof Blob;  // a picture: sent as it is
+  if (body !== undefined) headers['Content-Type'] = raw ? body.type || 'application/octet-stream' : 'application/json';
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal, credentials: 'same-origin', cache: 'no-store' });
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : raw ? body : JSON.stringify(body), signal: ctl.signal, credentials: 'same-origin', cache: 'no-store' });
   } catch {
     clearTimeout(timer);
     hooks.lost();

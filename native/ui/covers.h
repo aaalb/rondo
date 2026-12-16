@@ -29,6 +29,8 @@ class Covers {
   bool sendPrefetches();
   // Uploads up to `max` decoded pictures; true when more wait or one is fading in.
   bool pump(int64_t now, int max);
+  // Lets the path's pictures go (its file got a new cover): drawn again from the file
+  void forget(const std::string& path);
   // Makes textures of this size ahead of need (creating one in a frame costs the driver an allocation).
   void reserve(int w, int h, int n);
   // Tops the reserved sizes back up, one texture a call (while idle): true while some are short.

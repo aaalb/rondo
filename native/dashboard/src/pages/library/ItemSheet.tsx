@@ -1,5 +1,5 @@
 // A song's or a video's details: its facts, its rating (the same star again takes it away), play it,
-// add it to a playlist, start a video again, delete it from the card
+// edit its tags (EditTags), add it to a playlist, start a video again, delete it from the card
 import { createSignal, For, Show } from 'solid-js';
 import { api, del, isPairing, post, reason } from '../../lib/api';
 import { dateLocale, fileName, fmtBytes, fmtDur } from '../../lib/format';
@@ -9,6 +9,7 @@ import { Icon } from '../../ui/icons';
 import { aria, Note } from '../../ui/kit';
 import { openSheet } from '../../ui/sheet';
 import { toast } from '../../ui/toast';
+import { editTagsSheet } from './EditTags';
 import { addToPlaylistSheet } from './Playlists';
 import { library, playItem, removeFromLibrary, setLibrary, watchingOf, type Song } from './state';
 
@@ -61,7 +62,7 @@ export function openItem(it: Song) {
       </>
     }>
       <div class={['song-sheet', { 'is-video': video }]}>
-        <Art url={video || it.art ? artUrl(it.path, 240) : null} glyph={video ? 'film' : 'note'} />
+        <Art url={video || it.art ? artUrl(it.path, 240, it.modified) : null} glyph={video ? 'film' : 'note'} />
         <div><h2>{title}</h2><p>{video ? t('library.details.videoOnCard') : [it.artist, it.album].filter(Boolean).join(' · ') || t('common.onCard')}</p></div>
       </div>
       <Show when={!video}>
@@ -90,6 +91,7 @@ export function openItem(it: Song) {
           }}><Icon name="refresh" /><span>{t('library.details.startAgain')}</span></button>
         </Show>
         <Show when={!video}>
+          <button class="btn" type="button" onClick={() => editTagsSheet(it, () => openItem(library()?.songs.find((s) => s.path === it.path) ?? it))}><Icon name="tag" /><span>{t('library.edit.button')}</span></button>
           <button class="btn" type="button" onClick={() => void addToPlaylistSheet(it)}><Icon name="playlist" /><span>{t('library.details.addToPlaylist')}</span></button>
           <button class="btn btn-primary" type="button" data-autofocus disabled={busy()} onClick={async () => { setBusy(true); if (await playItem(it)) close(); else setBusy(false); }}>
             <Icon name="play" /><span>{t('common.playOnRondo')}</span>

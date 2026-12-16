@@ -51,6 +51,8 @@
 #include "rss.h"
 #include "video_places.h"
 #include "../core/video_place.h"
+#include "../core/tag_write.h"
+#include "../core/tags.h"
 #include "screens.h"
 
 namespace rondo::shell {
@@ -534,6 +536,7 @@ class Server {
   Response thumb(const std::string& path);
   Response art(const std::string& path, int size);
   Response upload(Request& r);
+  Response cover(Request& r);
   Response update(Request& r);
   Response putServer(const Body& b);
   Response testServer();
@@ -564,6 +567,14 @@ class Server {
       }
     pthread_mutex_unlock(&mu_);
     return hit;
+  }
+  void forgetArt(const std::string& path) {  // a song's new cover: its pictures at every size go
+    pthread_mutex_lock(&mu_);
+    std::string prefix = path + "#";
+    for (auto it = art_.begin(); it != art_.end();)
+      if (it->first.compare(0, prefix.size(), prefix) == 0) artBytes_ -= it->second.size(), it = art_.erase(it);
+      else ++it;
+    pthread_mutex_unlock(&mu_);
   }
   void keepArt(const std::string& key, const std::vector<uint8_t>& bytes) {
     pthread_mutex_lock(&mu_);
@@ -1170,6 +1181,40 @@ Response Server::upload(Request& r) {
   fprintf(stderr, "rondo: dashboard: uploaded %s (%lld KB)\n", target.substr(target.rfind('/') + 1).c_str(), (long long)(length / 1024));
   postToMain([] { scheduleRescan(); });
   return json(obj({{"path", str(target)}}));
+}
+
+std::string librarySongJson(const Track& t);  // below, with the routes' bodies
+
+// PUT /api/library/cover?path=: a JPEG or PNG (the page makes it 1000 px at most) saved into the song's
+// file as its front cover; the pictures drawn from the old one let go, on the page and on the Rondo
+Response Server::cover(Request& r) {
+  std::string p = r.param("path");
+  if (!inside(p) || !isAudioExtension(extOf(p))) return error(400, "path");
+  int64_t length = r.length();
+  if (length <= 0 || length > 8LL * 1024 * 1024) return error(413, "size");
+  std::string picture;
+  picture.reserve(size_t(length));
+  if (!streamBody(r, length, [&](const char* d, size_t n) { picture.append(d, n); return true; }) || int64_t(picture.size()) != length)
+    return error(400, "upload cut short");
+  bool jpeg = picture.size() > 3 && (uint8_t)picture[0] == 0xff && (uint8_t)picture[1] == 0xd8;
+  bool png = picture.size() > 8 && !picture.compare(1, 3, "PNG");
+  if (!jpeg && !png) return error(415, "type");
+  TagChanges ch;
+  ch.cover = std::move(picture);
+  std::string why = writeTags(p, ch);
+  if (!why.empty()) return error(500, why);
+  struct stat st;
+  if (stat(p.c_str(), &st) != 0) return error(404, "not found");
+  Tags now = readTags(p.c_str());
+  forgetArt(p);
+  fprintf(stderr, "rondo: dashboard: new cover for %s\n", p.substr(p.rfind('/') + 1).c_str());
+  return onUi([p, now, size = int64_t(st.st_size), modified = int64_t(st.st_mtime) * 1000] {
+    g_library.retagged(p, now, size, modified);
+    g_library.saveAsync();
+    if (g_pictures) g_pictures->forget(p);
+    const Track* t = g_library.find(p);
+    return json(t ? librarySongJson(*t) : "{}");
+  });
 }
 
 // an update from the page: the native firmware's update bundle comes with N6; until then, as 1.0.x on
@@ -2280,7 +2325,7 @@ Response Server::api(Request& r, const std::string& path) {
   }
   last_ = monoNs();
   // every body read now (except uploads): an unread body would be taken for the next request
-  std::string text = (m == "POST" || m == "PUT") && path != "/library/upload" && path != "/update" && path != "/rss/opml" ? smallBody(r) : "";
+  std::string text = (m == "POST" || m == "PUT") && path != "/library/upload" && path != "/library/cover" && path != "/update" && path != "/rss/opml" ? smallBody(r) : "";
   auto b = std::make_shared<Body>(text);
   auto ui = [&](std::function<std::string()> make) {
     return onUi([make] { return json(make()); });
@@ -2349,6 +2394,65 @@ Response Server::api(Request& r, const std::string& path) {
       scheduleRescan();
     });
     return okBody();
+  }
+  // a song's details as its file has them (the dashboard's Edit details), and saving them into it
+  if (path == "/library/tags" && m == "GET") {
+    std::string p = r.param("path");
+    if (!inside(p) || !isAudioExtension(extOf(p))) return error(400, "path");
+    Tags t = readTags(p.c_str());
+    std::vector<std::string> artists;
+    for (const std::string& a : t.artists.empty() && !t.artist.empty() ? std::vector<std::string>{t.artist} : t.artists)
+      artists.push_back(str(a));
+    return json(obj({{"title", str(t.title)},
+                     {"artists", arr(artists)},
+                     {"album", str(t.album)},
+                     {"albumArtist", str(t.albumArtist)},
+                     {"genre", str(t.genre)},
+                     {"year", num(int64_t(t.year))},
+                     {"track", num(int64_t(t.track))},
+                     {"disc", num(int64_t(t.disc))},
+                     {"canWrite", boolean(canWriteTags(p))}}));
+  }
+  if (path == "/library/tags" && m == "PUT") {
+    std::string p;
+    if (!b->text("path", p) || !inside(p) || !isAudioExtension(extOf(p))) return error(400, "path");
+    auto trim = [](std::string v) {
+      size_t a = v.find_first_not_of(" \t\r\n"), z = v.find_last_not_of(" \t\r\n");
+      return a == std::string::npos ? std::string() : v.substr(a, z - a + 1);
+    };
+    TagChanges ch;
+    std::string v;
+    if (b->text("title", v)) ch.title = trim(v);
+    if (b->text("album", v)) ch.album = trim(v);
+    if (b->text("albumArtist", v)) ch.albumArtist = trim(v);
+    if (b->text("genre", v)) ch.genre = trim(v);
+    bool ok;
+    for (const std::string& a : b->strings("artists", ok))
+      if (!trim(a).empty()) ch.artists.push_back(trim(a));
+    for (size_t i = 0; i < ch.artists.size(); i++) ch.artist += (i ? ", " : "") + ch.artists[i];
+    if (ch.artists.size() < 2) ch.artists.clear();  // one: just ARTIST / TPE1
+    int64_t n;
+    if (b->integer("year", n) && n > 0 && n < 10000) ch.year = int(n);
+    if (b->integer("track", n) && n > 0 && n < 1000) ch.track = int(n);
+    if (b->integer("disc", n) && n > 0 && n < 100) ch.disc = int(n);
+    // writing can take a moment (a file without room for them is written again): here, not on the UI thread
+    std::string why = writeTags(p, ch);
+    if (!why.empty()) return error(500, why);
+    struct stat st;
+    if (stat(p.c_str(), &st) != 0) return error(404, "not found");
+    Tags now = readTags(p.c_str());
+    fprintf(stderr, "rondo: dashboard: edited the tags of %s\n", p.substr(p.rfind('/') + 1).c_str());
+    return onUi([p, now, size = int64_t(st.st_size), modified = int64_t(st.st_mtime) * 1000] {
+      g_library.retagged(p, now, size, modified);
+      g_library.saveAsync();
+      const Track* t = g_library.find(p);
+      return json(t ? librarySongJson(*t) : "{}");
+    });
+  }
+  if (path == "/library/cover" && m == "PUT") {  // the picture as the body: the song's new front cover
+    Response res = cover(r);
+    if (res.status != 200) res.close = true;  // the body may be unread
+    return res;
   }
   if (path == "/library/rating" && m == "PUT")  // a song's stars, 0 to 5 (Now Playing's options on the Y1)
     return onUi([b] {

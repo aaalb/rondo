@@ -12,6 +12,8 @@
 
 namespace rondo::shell {
 
+Covers* g_pictures = nullptr;
+
 Label label(Env& e, const std::string& s, float sp, bool bold, float maxW) {
   Label l;
   l.font = e.font(sp, bold);

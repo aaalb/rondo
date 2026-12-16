@@ -10,7 +10,8 @@ import { openItem } from './ItemSheet';
 import { buildRows, isHeader, isPlaying, kind, library, playItem, query, sortKey, watchingOf, type Row, type Song } from './state';
 
 // one row: a song (artist, album, time) or a video (its frame, where it was left, size)
-export function LibRow(props: { r: Song }) {
+// num: its number in an album or a playlist, shown before it; onGrip: the number is a handle that drags it
+export function LibRow(props: { r: Song; num?: number; onGrip?: (e: PointerEvent) => void }) {
   const title = () => props.r.title || fileName(props.r.path);
   const acts = (
     <span class="s-acts">
@@ -24,8 +25,9 @@ export function LibRow(props: { r: Song }) {
   const open = (e: MouseEvent) => { if (!(e.target as Element).closest('button')) openItem(props.r); };
   return (
     <Show when={props.r.video} fallback={
-      <div class={['song', { 'is-playing': isPlaying(props.r) }]} role="listitem" onClick={open}>
-        <Art url={props.r.art ? artUrl(props.r.path, 96) : null} glyph="note" lazy />
+      <div class={['song', { 'is-playing': isPlaying(props.r), 'is-numbered': props.num !== undefined }]} role="listitem" onClick={open} data-sort={props.onGrip ? '' : undefined}>
+        <Show when={props.num !== undefined}><SortNum num={props.num!} onGrip={props.onGrip} /></Show>
+        <Art url={props.r.art ? artUrl(props.r.path, 96, props.r.modified) : null} glyph="note" lazy />
         <span class="s-main"><span class="s-title">{title()}</span><span class="s-sub">{[props.r.artist, props.r.album].filter(Boolean).join(' · ') || fileName(props.r.path)}</span></span>
         <span class="s-artist">{props.r.artist}</span><span class="s-album">{props.r.album}</span>
         <span class="s-time">{fmtDur(props.r.durationSec)}</span>{acts}
@@ -38,6 +40,16 @@ export function LibRow(props: { r: Song }) {
         <span class="s-time">{fmtDur(props.r.durationSec)}</span>{acts}
       </div>
     </Show>
+  );
+}
+
+// a row's number; with onGrip, held and moved it drags the row (grip lines in its place on hover)
+export function SortNum(props: { num: number; onGrip?: (e: PointerEvent) => void }) {
+  return (
+    <span class={['s-num', { 'is-grip': !!props.onGrip }]} title={props.onGrip ? t('library.dragToMove') : undefined}
+      onPointerDown={(e) => props.onGrip?.(e)} onClick={(e) => e.stopPropagation()}>
+      <b>{props.num || '–'}</b>
+    </span>
   );
 }
 

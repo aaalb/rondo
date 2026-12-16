@@ -82,6 +82,21 @@ void putSyncsafe(Bytes& b, uint32_t v) {
 void append(Bytes& b, const std::string& s) { b.insert(b.end(), s.begin(), s.end()); }
 void append(Bytes& b, const Bytes& s) { b.insert(b.end(), s.begin(), s.end()); }
 
+bool isPng(const std::string& picture) { return picture.size() > 3 && !picture.compare(1, 3, "PNG"); }
+// FLAC's PICTURE block's body (Opus's METADATA_BLOCK_PICTURE too): a front cover, its MIME type, no
+// description, sizes unknown
+Bytes pictureBlock(const std::string& picture) {
+  std::string mime = isPng(picture) ? "image/png" : "image/jpeg";
+  Bytes b;
+  putBe32(b, 3);
+  putBe32(b, uint32_t(mime.size()));
+  append(b, mime);
+  for (int i = 0; i < 5; i++) putBe32(b, 0);  // description length, width, height, depth, colors
+  putBe32(b, uint32_t(picture.size()));
+  append(b, picture);
+  return b;
+}
+
 // The file written again beside itself: `head`, then the old file from `from` on, put in its place
 // once it's all on the card.
 std::string rewrite(const std::string& path, int fd, const Bytes& head, uint64_t from) {
@@ -226,6 +241,14 @@ std::string flac(const std::string& path, int fd, const TagChanges& c) {
   }
   uint64_t audio = at;
   if (blocks.empty() || blocks[0].type != 0) return tr("tags.unreadable");
+  if (!c.cover.empty()) {  // the pictures it had give way to the new front cover
+    std::vector<Block> kept;
+    for (Block& b : blocks)
+      if (b.type != 6) kept.push_back(std::move(b));
+    blocks = std::move(kept);
+    blocks.push_back({6, pictureBlock(c.cover)});
+    if (blocks.back().data.size() >= (1u << 24)) return tr("tags.tooBig");
+  }
   // the comments: vendor, then KEY=value strings
   std::string vendor = "Rondo";
   std::vector<std::string> fields;
@@ -387,6 +410,17 @@ std::string id3(const std::string& path, int fd, const TagChanges& c) {
       append(body, c.lyrics);
     }
     frames.push_back({"USLT", frame("USLT", body)});
+  }
+  if (!c.cover.empty()) {  // APIC: Latin-1, the MIME type, a front cover (3), no description, the picture
+    drop({"APIC"});
+    Bytes body;
+    body.push_back(0);
+    append(body, std::string(isPng(c.cover) ? "image/png" : "image/jpeg"));
+    body.push_back(0);
+    body.push_back(3);
+    body.push_back(0);
+    append(body, c.cover);
+    frames.push_back({"APIC", frame("APIC", body)});
   }
   Bytes data;
   for (auto& f : frames) append(data, f.second);
@@ -730,14 +764,7 @@ std::string base64(const std::string& in) {
 // A cover as METADATA_BLOCK_PICTURE: FLAC's PICTURE block (a front cover, its MIME type, no
 // description, sizes unknown), in base64
 std::string pictureField(const std::string& picture) {
-  std::string mime = picture.size() > 3 && !picture.compare(1, 3, "PNG") ? "image/png" : "image/jpeg";
-  Bytes b;
-  putBe32(b, 3);
-  putBe32(b, uint32_t(mime.size()));
-  append(b, mime);
-  for (int i = 0; i < 5; i++) putBe32(b, 0);  // description length, width, height, depth, colors
-  putBe32(b, uint32_t(picture.size()));
-  append(b, picture);
+  Bytes b = pictureBlock(picture);
   return "METADATA_BLOCK_PICTURE=" + base64(std::string(b.begin(), b.end()));
 }
 

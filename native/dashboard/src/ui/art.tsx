@@ -7,7 +7,8 @@ import { Icon } from './icons';
 
 export const ART_RETRY_MS = [1500, 4000, 10000];
 export const withTry = (url: string, tries: number) => (tries ? url + (url.includes('?') ? '&' : '?') + 'r=' + tries : url);
-export const artUrl = (path: string, size: number) => `/api/art?path=${encodeURIComponent(path)}&size=${size}`;
+// v: the file's modified time, so a new cover isn't taken from the browser's cache
+export const artUrl = (path: string, size: number, v?: number) => `/api/art?path=${encodeURIComponent(path)}&size=${size}${v ? `&v=${v}` : ''}`;
 export const photoUrl = (path: string, size: number) => `/api/photo?path=${encodeURIComponent(path)}&size=${size}`;
 export const thumbUrl = (path: string) => `/api/thumb?path=${encodeURIComponent(path)}`;
 
