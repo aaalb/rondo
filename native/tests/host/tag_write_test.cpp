@@ -147,6 +147,33 @@ int main() {
       check(false, "song.opus made by ffmpeg");
     }
   }
+  // a cover chosen on the dashboard: into a FLAC and an MP3 (one with its own picture before), twice:
+  // the second takes the first's place, the sound and the other tags kept
+  for (const char* kind : {"flac", "mp3"}) {
+    std::string p = dir + "/pic." + kind, jpg = dir + "/pic-red.jpg", png = dir + "/pic-blue.png";
+    bool mp3 = std::string(kind) == "mp3";
+    bool made = run(tone + "-metadata title=Before -metadata artist=Someone '" + p + "'") &&
+                run("ffmpeg -y -f lavfi -i color=c=red:s=64x64 -frames:v 1 '" + jpg + "'") &&
+                run("ffmpeg -y -f lavfi -i color=c=blue:s=48x48 -frames:v 1 '" + png + "'");
+    if (!made) {
+      check(false, std::string("pic.") + kind + " made by ffmpeg");
+      continue;
+    }
+    TagChanges first;
+    first.cover = slurp(jpg);
+    std::string why = writeTags(p, first);
+    check(why.empty(), std::string(kind) + ": a cover saved" + (why.empty() ? "" : " (" + why + ")"));
+    TagChanges second;
+    second.cover = slurp(png), second.title = "After";
+    why = writeTags(p, second);
+    check(why.empty(), std::string(kind) + ": a second cover in its place" + (why.empty() ? "" : " (" + why + ")"));
+    Tags t = readTags(p.c_str());
+    check(t.title == "After" && t.artist == "Someone", std::string(kind) + ": the tags read back");
+    check(run("test \"$(ffprobe -v error -select_streams v -show_entries stream=codec_name:stream_disposition=attached_pic -of csv=p=0 '" + p + "')\" = 'png,1'"),
+          std::string(kind) + ": one picture, the new PNG, as its cover");
+    check(decodes(p), std::string(kind) + ": still plays");
+    (void)mp3;
+  }
   check(!writeTags(dir + "/none.ogg", TagChanges()).empty(), "an Ogg file: refused, not broken");
   std::string cmd = "rm -r '" + dir + "'";
   if (getenv("KEEP")) printf("kept in %s\n", dir.c_str());

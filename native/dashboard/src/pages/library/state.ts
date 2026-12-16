@@ -200,3 +200,9 @@ export function removeFromLibrary(it: Song) {
 let forgetter: () => void = () => {};
 export const onForgetPlaylists = (f: () => void) => { forgetter = f; };
 export const forgetPlaylists = () => forgetter();
+
+// a song as the Rondo answered after its tags were saved, in place of the one the page had
+export function updateSong(song: Song) {
+  const lib = library();
+  if (lib && song?.path) setLibrary({ ...lib, songs: lib.songs.map((s) => (s.path === song.path ? { ...s, ...song } : s)) });
+}

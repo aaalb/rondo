@@ -6,6 +6,8 @@ import { collator, fold } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { artUrl } from '../../ui/art';
 import { Icon } from '../../ui/icons';
+import { dragRow, moved } from '../../lib/drag';
+import { editAlbumSheet, renumber } from './EditTags';
 import { LibRow } from './Songs';
 import { library, query, type Song } from './state';
 
@@ -64,6 +66,8 @@ export function AlbumsView() {
     const id = setTimeout(() => setSongsOf(a), songsOf() ? 260 : 0);
     return () => clearTimeout(id);
   });
+  // the album's songs as the library has them now (a song's tags saved: the same album, its songs anew)
+  const shown = createMemo(() => { const s = songsOf(), m = middle(); return s && m && s.name === m.name && s.artist === m.artist ? m : null; });
   const style = (i: number) => {
     const W = width(), size = W < 480 ? 150 : W < 760 ? 190 : 240, k = size / 240;
     const d = i - cur(), ad = Math.abs(d), side = Math.sign(d);
@@ -100,11 +104,18 @@ export function AlbumsView() {
           </div>
         </div>
         <div class="cf-songs">
-          <Show when={songsOf() === middle() ? songsOf() : null}>
+          <Show when={shown()}>
             {(a) => (
               <>
-                <div class="lhdr" role="heading" aria-level="3">{a().name}<small>{t('common.songs', { count: a().songs.length })}</small></div>
-                <For each={a().songs}>{(s) => <LibRow r={s} />}</For>
+                <div class="lhdr cf-hdr" role="heading" aria-level="3">
+                  <span>{a().name}<small>{t('common.songs', { count: a().songs.length })}</small></span>
+                  <button class="btn btn-sm btn-quiet" type="button" onClick={() => editAlbumSheet(a())}><Icon name="tag" /><span>{t('library.edit.albumButton')}</span></button>
+                </div>
+                <div class="cf-list">
+                  <For each={a().songs}>
+                    {(s) => <LibRow r={s} num={s.track || 0} onGrip={(e) => dragRow(e, (from, to) => void renumber(moved(a().songs, from, to), a().songs[from]!.path))} />}
+                  </For>
+                </div>
               </>
             )}
           </Show>
@@ -117,7 +128,7 @@ export function AlbumsView() {
 // a cover: its note until the picture came
 function Cover(props: { album: Album; style: Record<string, string>; onClick: () => void }) {
   const [img, setImg] = createSignal<string | null>(null);
-  const url = createMemo(() => artUrl(props.album.cover, 300));
+  const url = createMemo(() => artUrl(props.album.cover, 300, props.album.songs.find((s) => s.path === props.album.cover)?.modified));
   createEffect(() => url(), (u) => { const i = new Image(); i.onload = () => setImg(i.src); i.src = u; });
   return (
     <div class="cf-item" style={props.style} onClick={() => props.onClick()}>

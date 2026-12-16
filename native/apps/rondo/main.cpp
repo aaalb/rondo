@@ -340,6 +340,7 @@ int main(int argc, char** argv) {
   Icons icons;
   icons.init(text);
   Covers covers(loader);
+  g_pictures = &covers;
   covers.reserve(int(floorf(26 * pal.scale + 0.5f)), int(floorf(26 * pal.scale + 0.5f)), 96);
   // Now Playing's artwork, its backdrop and the lyrics' thumbnail; the main menu's pane
   for (float u : {140.f, 22.f, 98.f, 24.f}) covers.reserve(int(floorf(u * pal.scale + 0.5f)), int(floorf(u * pal.scale + 0.5f)), 3);
