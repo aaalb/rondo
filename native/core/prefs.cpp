@@ -116,6 +116,12 @@ Prefs loadPrefs(const std::string& path) {
   pick("subBackOpacity", p.subBackOpacity, 0, 100);
   pick("subEdge", p.subEdge, 0, 4);
   pick("emojiTone", p.emojiTone, 0, 5);
+  pick("sortSongs", p.sortSongs, 0, 9);
+  pick("sortArtists", p.sortArtists, 0, 9);
+  pick("sortAlbumArtists", p.sortAlbumArtists, 0, 9);
+  pick("sortAlbums", p.sortAlbums, 0, 9);
+  pick("sortGenres", p.sortGenres, 0, 9);
+  pick("sortArtistAlbums", p.sortArtistAlbums, 0, 9);
   if (yyjson_val* v = yyjson_obj_get(root, "subLang"); yyjson_is_str(v)) p.subLang = cleanLang(yyjson_get_str(v));
   if (yyjson_val* v = yyjson_obj_get(root, "emojiRecent"); yyjson_is_str(v)) p.emojiRecent = yyjson_get_str(v);
   if (yyjson_val* v = yyjson_obj_get(root, "language"); yyjson_is_str(v)) p.language = cleanLang(yyjson_get_str(v));
@@ -160,11 +166,13 @@ bool savePrefs(const std::string& path, const Prefs& p) {
                    "{\"videoQuality\":%d,\"brightness\":%d,\"screenTimeoutMs\":%d,\"clickSound\":%s,\"accountMusic\":%s,"
                    "\"accountVideos\":%s,\"bluetoothOn\":%s,\"wifiOn\":%s,\"fmVolume\":%d,\"fmSpeakerVolume\":%d,\"autoTime\":%s,\"autoZone\":%s,"
                    "\"clock24\":%s,\"subtitles\":%s,\"subLang\":\"%s\",\"subSize\":%d,\"subColor\":%d,\"subOpacity\":%d,"
-                   "\"subBack\":%d,\"subBackOpacity\":%d,\"subEdge\":%d,\"emojiTone\":%d,\"emojiRecent\":\"%s\"%s}\n",
+                   "\"subBack\":%d,\"subBackOpacity\":%d,\"subEdge\":%d,\"emojiTone\":%d,\"emojiRecent\":\"%s\",\"sortSongs\":%d,"
+                   "\"sortArtists\":%d,\"sortAlbumArtists\":%d,\"sortAlbums\":%d,\"sortGenres\":%d,\"sortArtistAlbums\":%d%s}\n",
                    p.videoQuality, p.brightness, p.screenTimeoutMs, b(p.clickSound), b(p.accountMusic), b(p.accountVideos),
                    b(p.bluetoothOn), b(p.wifiOn), p.fmVolume, p.fmSpeakerVolume, b(p.autoTime), b(p.autoZone), b(p.clock24),
                    b(p.subtitles), cleanLang(p.subLang).c_str(), p.subSize, p.subColor, p.subOpacity, p.subBack, p.subBackOpacity,
-                   p.subEdge, p.emojiTone, jsonSafe(p.emojiRecent).c_str(),
+                   p.subEdge, p.emojiTone, jsonSafe(p.emojiRecent).c_str(), p.sortSongs, p.sortArtists, p.sortAlbumArtists,
+                   p.sortAlbums, p.sortGenres, p.sortArtistAlbums,
                    // written once picked: without it the next start shows the picker again
                    p.language.empty() ? "" : (",\"language\":\"" + cleanLang(p.language) + "\"").c_str());
   std::string tmp = path + ".part";

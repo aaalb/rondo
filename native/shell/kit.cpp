@@ -450,11 +450,37 @@ bool RowList::longSelect() {
 }
 
 namespace {
+int64_t g_mqWake();
 std::string g_npPath;
 bool g_npPlaying = false;
 uint32_t g_npKey = 0, g_npSeen = 0;
 int64_t g_eqDrawnAt = 0;  // when an equalizer was last drawn (0: not lately)
 constexpr int64_t kEqFrameNs = 100000000;
+
+// The selected row's title, when it doesn't fit: it rests a moment, then scrolls left, a copy of it
+// following a gap behind, until the copy stands where it began; then again. Only the selected row's, and
+// only in the iPod lists: frames are asked for only while one scrolls on screen.
+const void* g_mqList = nullptr;
+int g_mqRow = -1;
+std::string g_mqTitle;
+int64_t g_mqStart = 0, g_mqDrawnAt = 0;
+bool g_mqMoving = false;  // drawn while scrolling (not resting): the next frame soon
+int64_t g_mqRestEnd = 0;  // while resting: when it moves again
+constexpr int64_t kMqFrameNs = 33000000, kMqRestNs = 1500000000;
+constexpr float kMqSpeedDp = 28;  // units a second
+
+int64_t g_mqWake() { return g_mqRestEnd; }
+// how far the title has moved, for this row and title (a new one starts at rest)
+float marqueeOffset(Env& e, const void* list, int row, const std::string& title, float travel) {
+  if (list != g_mqList || row != g_mqRow || title != g_mqTitle) g_mqList = list, g_mqRow = row, g_mqTitle = title, g_mqStart = e.now;
+  g_mqDrawnAt = e.now;
+  float speed = e.dpf(kMqSpeedDp);
+  int64_t moveNs = int64_t(travel / speed * 1e9f);
+  int64_t t = (e.now - g_mqStart) % (kMqRestNs + moveNs);
+  g_mqMoving = t >= kMqRestNs;
+  g_mqRestEnd = e.now + (kMqRestNs - t);
+  return g_mqMoving ? float(t - kMqRestNs) / 1e9f * speed : 0;
+}
 
 // Three bars over the artwork, rising and falling out of step while it plays, low and still when paused
 void drawEq(Env& e, Rect ar, float radius) {
@@ -484,13 +510,22 @@ void rowsNowPlaying(const std::string& path, bool playing) {
 bool rowsEqTick(int64_t now) {
   bool changed = g_npSeen != g_npKey;
   g_npSeen = g_npKey;
+  if (g_mqDrawnAt) {  // a title scrolling, or resting before it scrolls again
+    // not drawn for a second past when it was due (resting, it's due when the rest ends): off screen
+    if (now - (g_mqMoving ? g_mqDrawnAt : std::max(g_mqDrawnAt, g_mqRestEnd)) > 1000000000) g_mqDrawnAt = 0;
+    else if (g_mqMoving ? now - g_mqDrawnAt >= kMqFrameNs - 5000000 : now >= g_mqWake()) changed = true;
+  }
   if (g_npPlaying && g_eqDrawnAt && now - g_eqDrawnAt >= kEqFrameNs - 10000000) {
     if (now - g_eqDrawnAt < 1000000000) changed = true;
     else g_eqDrawnAt = 0;  // none drawn for a second: off screen
   }
   return changed;
 }
-int64_t rowsEqWakeAt() { return g_npPlaying && g_eqDrawnAt ? g_eqDrawnAt + kEqFrameNs : 0; }
+int64_t rowsEqWakeAt() {
+  int64_t eq = g_npPlaying && g_eqDrawnAt ? g_eqDrawnAt + kEqFrameNs : 0;
+  int64_t mq = !g_mqDrawnAt ? 0 : g_mqMoving ? g_mqDrawnAt + kMqFrameNs : g_mqWake();
+  return eq && mq ? std::min(eq, mq) : eq ? eq : mq;
+}
 
 bool RowList::step(float dt) {
   if (selected_ < 0 || top_.size() != rows_.size()) return false;
@@ -591,7 +626,18 @@ void RowList::draw(Env& e, float x, float y) {
     c.layer(4);
     float tx = x0 + tileW, colTop = top + float((int(H) - colH) / 2);
     Color ink = mix(r.enabled ? p.text : p.disabled, p.white, sel);
-    drawLabel(e, tl, tx, colTop, ink);
+    Label whole;
+    if (i == selected_ && active && sel > 0.99f && !r.title.empty()) whole = label(e, r.title, r.subtitle.empty() ? 15 : 13.5f, true);
+    if (whole.w > colW) {  // the selected title doesn't fit: it scrolls, inside its column
+      float gap = e.dpf(36), travel = whole.w + gap;
+      float off = marqueeOffset(e, this, i, r.title, travel);
+      c.pushClip({tx, top, colW, H});
+      drawLabel(e, whole, tx - off, colTop, ink);
+      if (off > 0) drawLabel(e, whole, tx - off + travel, colTop, ink);
+      c.popClip();
+    } else {
+      drawLabel(e, tl, tx, colTop, ink);
+    }
     if (!r.subtitle.empty()) drawLabel(e, sl, tx, colTop + tl.h + e.dp(1), mix(p.muted, 0xdcffffff, sel));
     float trx = x + w_ - padR - chevW - trail.w;
     drawLabel(e, trail, trx, top + float((int(H) - trail.h) / 2), mix(r.enabled ? p.muted : p.disabled, p.white, sel));

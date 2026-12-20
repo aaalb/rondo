@@ -54,6 +54,24 @@ std::string scopeHint(Scope s) {
 std::string groupTitle(const std::string& name) { return name == "Unknown artist" ? tr("library.unknownArtist") : name; }
 
 
+// A list's "Sort by" row: center goes to the next of its orders (keys: their names' strings), kept in
+// the preference `pref`; then `resort` builds the list again in that order
+Row sortRow(int* pref, std::vector<const char*> keys, std::function<void()> resort) {
+  Row r;
+  int n = int(keys.size());
+  *pref = std::max(0, std::min(n - 1, *pref));
+  r.title = tr("library.sortRow", {{"sort", tr(keys[size_t(*pref)])}});
+  r.tile = &tiles::menuOrder;
+  r.onSelect = [pref, n, resort] {
+    *pref = (*pref + 1) % n;
+    savePrefsNow();
+    resort();
+  };
+  return r;
+}
+// a name or a title as sorted: past its leading punctuation, case and accents aside
+bool beforeByName(const std::string& a, const std::string& b) { return sortKey(a) < sortKey(b); }
+
 // the first row of a long list: search just that list
 Row searchRow(Scope s) {
   Row r;
@@ -66,23 +84,67 @@ Row searchRow(Scope s) {
 
 class LocalSongsScreen : public LetterListScreen {
  public:
-  LocalSongsScreen(std::string title, std::vector<const Track*> tracks, bool alphabetical, bool showArtist)
-      : LetterListScreen(std::move(title)), tracks_(std::move(tracks)), alphabetical_(alphabetical), showArtist_(showArtist) {
+  // sortPref: the list can be sorted (Library › Songs: its "Sort by" row), the order kept there
+  LocalSongsScreen(std::string title, std::vector<const Track*> tracks, bool alphabetical, bool showArtist, int* sortPref = nullptr)
+      : LetterListScreen(std::move(title)), tracks_(std::move(tracks)), alphabetical_(alphabetical), showArtist_(showArtist), sortPref_(sortPref) {
+    base_ = tracks_;
+    sortTracks();
     build();
   }
   // a song deleted meanwhile drops out
   void onShow() override {
     size_t before = tracks_.size();
     tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(), [](const Track* t) { return t->gone; }), tracks_.end());
-    if (tracks_.size() != before) build();
+    if (tracks_.size() != before) {
+      base_.erase(std::remove_if(base_.begin(), base_.end(), [](const Track* t) { return t->gone; }), base_.end());
+      build();
+    }
   }
 
  private:
+  // Songs' orders: Title (as they came: A–Z), Artist, Album, Year (newest first), Recently added, Most
+  // played; each then by album, disc and track, so an album's songs stay together
+  static constexpr const char* kSorts[] = {"library.order.title", "library.order.artist", "library.order.album",
+                                           "library.order.year", "library.order.added", "library.order.plays"};
+  void sortTracks() {
+    tracks_ = base_;
+    int mode = sortPref_ ? *sortPref_ : 0;
+    if (mode <= 0) return;
+    auto inAlbum = [](const Track* a, const Track* b) {
+      if (a->disc != b->disc) return a->disc < b->disc;
+      if (a->track != b->track) return a->track < b->track;
+      return beforeByName(a->title, b->title);
+    };
+    auto byAlbum = [&](const Track* a, const Track* b) {
+      std::string ka = sortKey(a->album), kb = sortKey(b->album);
+      return ka != kb ? ka < kb : inAlbum(a, b);
+    };
+    std::stable_sort(tracks_.begin(), tracks_.end(), [&](const Track* a, const Track* b) {
+      switch (mode) {
+        case 1: {
+          std::string ka = sortKey(a->artist), kb = sortKey(b->artist);
+          return ka != kb ? ka < kb : byAlbum(a, b);
+        }
+        case 2: return byAlbum(a, b);
+        case 3:
+          if ((a->year == 0) != (b->year == 0)) return b->year == 0;  // the ones without a year last
+          return a->year != b->year ? a->year > b->year : byAlbum(a, b);
+        case 4: return a->modified > b->modified;
+        default: return a->plays > b->plays;
+      }
+    });
+  }
   void build() {
-    bool alphabetical = alphabetical_;
+    bool sorted = sortPref_ && *sortPref_ > 0;
+    bool alphabetical = alphabetical_ && !sorted;  // the letters jump only in A–Z
     letters_.clear();
     std::vector<Row> rows;
-    if (alphabetical) rows.push_back(searchRow(Scope::Songs));
+    if (alphabetical_) rows.push_back(searchRow(Scope::Songs));
+    if (sortPref_ && base_.size() > 1)
+      rows.push_back(sortRow(sortPref_, {std::begin(kSorts), std::end(kSorts)}, [this] {
+        sortTracks();
+        build();
+      }));
     Row head;
     head.header = true;
     if (alphabetical && tracks_.size() > 30) head.title = tr("library.songsJump", {{"count", tracks_.size()}});
@@ -133,8 +195,9 @@ class LocalSongsScreen : public LetterListScreen {
     openNowPlaying();
   }
   void shuffleAll() { playShuffled(tracks_); }
-  std::vector<const Track*> tracks_;
+  std::vector<const Track*> tracks_, base_;  // base_: as they came
   bool alphabetical_, showArtist_;
+  int* sortPref_;
   int first_ = 0;
 
  public:
@@ -188,9 +251,12 @@ class LocalArtistScreen : public ShellListScreen {
       albums[it->second].songs.push_back(t);
     }
     for (Album& a : albums) a.year = Library::yearOf(a.songs);
-    std::stable_sort(albums.begin(), albums.end(), [](const Album& a, const Album& b) {
+    // their order (the "Sort by" row): oldest first, newest first, or by title
+    int mode = std::max(0, std::min(2, g_prefs.sortArtistAlbums));
+    std::stable_sort(albums.begin(), albums.end(), [mode](const Album& a, const Album& b) {
+      if (mode == 2) return beforeByName(a.name, b.name);
       if ((a.year == 0) != (b.year == 0)) return b.year == 0;  // the ones without a year after the rest
-      return a.year < b.year;                                  // the same year: A–Z, as they came
+      return mode == 1 ? a.year > b.year : a.year < b.year;    // the same year: A–Z, as they came
     });
 
     std::vector<Row> rows;
@@ -209,6 +275,9 @@ class LocalArtistScreen : public ShellListScreen {
       sh.onSelect = [this] { LocalSongsScreen::playShuffled(tracks_); };
       rows.push_back(std::move(sh));
     }
+    if (albums.size() > 1)
+      rows.push_back(sortRow(&g_prefs.sortArtistAlbums, {"library.order.oldest", "library.order.newest", "library.order.title"},
+                             [this] { build(); }));
     for (const Album& a : albums) {
       Row r;
       r.title = a.name;
@@ -241,23 +310,63 @@ std::unique_ptr<Screen> openGroup(const std::string& name, const std::vector<con
 
 class LocalGroupsScreen : public LetterListScreen {
  public:
-  LocalGroupsScreen(std::string title, std::vector<Library::Group> groups, Scope scope) : LetterListScreen(std::move(title)) {
-    std::vector<Row> rows{searchRow(scope)};
-    groups_ = std::move(groups);
+  // sortPref: the order picked last for this list (its "Sort by" row)
+  LocalGroupsScreen(std::string title, std::vector<Library::Group> groups, Scope scope, int* sortPref = nullptr)
+      : LetterListScreen(std::move(title)), base_(std::move(groups)), scope_(scope), sortPref_(sortPref) {
     if (scope == Scope::Artists) {  // the pictures missing asked of YouTube Music, for the next time
       std::vector<std::string> names;
-      for (const auto& g : groups_) names.push_back(g.first);
+      for (const auto& g : base_) names.push_back(g.first);
       artistPicturesWant(names);
     }
+    build();
+  }
+
+ private:
+  // the orders: artists and genres by name or most songs; albums by title, artist, year (newest first),
+  // or recently added
+  std::vector<const char*> sorts() const {
+    if (scope_ == Scope::Albums) return {"library.order.title", "library.order.artist", "library.order.year", "library.order.added"};
+    return {"library.order.name", "library.order.mostSongs"};
+  }
+  void build() {
+    groups_ = base_;
+    int mode = sortPref_ ? std::max(0, std::min(int(sorts().size()) - 1, *sortPref_)) : 0;
+    auto by = [](const Library::Group& g) {
+      const Track* t = g.second.empty() ? nullptr : g.second.front();
+      return !t ? std::string() : sortKey(!t->albumArtist.empty() ? t->albumArtist : t->artist);
+    };
+    auto added = [](const Library::Group& g) {
+      int64_t m = 0;
+      for (const Track* t : g.second) m = std::max(m, t->modified);
+      return m;
+    };
+    if (mode > 0)
+      std::stable_sort(groups_.begin(), groups_.end(), [&](const Library::Group& a, const Library::Group& b) {
+        if (scope_ != Scope::Albums) return a.second.size() > b.second.size();  // most songs
+        if (mode == 1) {
+          std::string ka = by(a), kb = by(b);
+          if (ka != kb) return ka < kb;
+          return Library::yearOf(a.second) < Library::yearOf(b.second);  // an artist's albums oldest first
+        }
+        if (mode == 2) {
+          int ya = Library::yearOf(a.second), yb = Library::yearOf(b.second);
+          if ((ya == 0) != (yb == 0)) return yb == 0;  // the ones without a year last
+          return ya > yb;
+        }
+        return added(a) > added(b);
+      });
+    std::vector<Row> rows{searchRow(scope_ == Scope::Songs ? Scope::Songs : scope_)};
+    if (sortPref_ && base_.size() > 1) rows.push_back(sortRow(sortPref_, sorts(), [this] { build(); }));
+    Scope scope = scope_;
     for (size_t i = 0; i < groups_.size(); i++) {
       const auto& g = groups_[i];
       Row r;
       r.title = groupTitle(g.first);
       if (scope == Scope::Albums && !g.second.empty()) {  // its album artist (else artist) and year
         const Track* t = g.second.front();
-        std::string by = !t->albumArtist.empty() ? t->albumArtist : t->artist;
+        std::string who = !t->albumArtist.empty() ? t->albumArtist : t->artist;
         int year = Library::yearOf(g.second);
-        r.subtitle = by + (year ? (by.empty() ? "" : " \xc2\xb7 ") + std::to_string(year) : "");
+        r.subtitle = who + (year ? (who.empty() ? "" : " \xc2\xb7 ") + std::to_string(year) : "");
       }
       r.trailing = std::to_string(g.second.size());
       // an artist: its own picture (Music/Artists, shell/artist_pictures.h), else the artists' icon,
@@ -272,12 +381,13 @@ class LocalGroupsScreen : public LetterListScreen {
       r.onSelect = [this, i, scope] { g_app->push(openGroup(groupTitle(groups_[i].first), groups_[i].second, scope == Scope::Artists, false)); };
       rows.push_back(std::move(r));
     }
-    list_.setRows(std::move(rows));
-    indexLetters();
+    list_.setRows(std::move(rows), true);
+    letters_.clear();
+    if (mode == 0) indexLetters();  // the letters jump only in A–Z
   }
-
- private:
-  std::vector<Library::Group> groups_;
+  std::vector<Library::Group> base_, groups_;
+  Scope scope_;
+  int* sortPref_;
 };
 
 // a video on the card as the player takes it (LocalLibrary.item in 1.0.x): its path is its id
@@ -699,21 +809,21 @@ class MusicSectionScreen : public ShellListScreen {
     add(tr("library.search.all"), tiles::search, "", true, true, [] { g_app->push(makeSearch(Scope::All)); });
     header(tr("library.browse"));
     add(tr("library.songs"), tiles::songs, std::to_string(songs), true, songs != 0, [] {
-      g_app->push(std::unique_ptr<Screen>(new LocalSongsScreen(tr("library.songs"), g_library.songs(), true, true)));
+      g_app->push(std::unique_ptr<Screen>(new LocalSongsScreen(tr("library.songs"), g_library.songs(), true, true, &g_prefs.sortSongs)));
     });
     add(tr("library.artists"), tiles::artists, std::to_string(artists), true, artists != 0, [] {
-      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.artists"), g_library.artists(), Scope::Artists)));
+      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.artists"), g_library.artists(), Scope::Artists, &g_prefs.sortArtists)));
     });
     size_t albumArtists = g_library.albumArtistCount(), genres = g_library.genreCount();
     add(tr("library.albumArtists"), tiles::albumArtists, std::to_string(albumArtists), true, albumArtists != 0, [] {
-      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.albumArtists"), g_library.albumArtists(), Scope::Artists)));
+      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.albumArtists"), g_library.albumArtists(), Scope::Artists, &g_prefs.sortAlbumArtists)));
     });
     add(tr("library.albums"), tiles::albums, albums == 0 ? tr("library.readingTags") : std::to_string(albums), true, albums != 0, [] {
-      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.albums"), g_library.albums(), Scope::Albums)));
+      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.albums"), g_library.albums(), Scope::Albums, &g_prefs.sortAlbums)));
     });
     add("Cover Flow", tiles::coverFlow, "", true, albums != 0, [] { g_app->push(makeCoverFlow()); });
     add(tr("library.genres"), tiles::genres, std::to_string(genres), true, genres != 0, [] {
-      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.genres"), g_library.genres(), Scope::Songs)));
+      g_app->push(std::unique_ptr<Screen>(new LocalGroupsScreen(tr("library.genres"), g_library.genres(), Scope::Songs, &g_prefs.sortGenres)));
     });
     header(tr("common.playlists"));
     size_t playlists = g_playlists.all().size();

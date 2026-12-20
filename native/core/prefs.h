@@ -32,6 +32,9 @@ struct Prefs {
   // separated by spaces (ui/emoji.h)
   int emojiTone = 0;
   std::string emojiRecent;
+  // Library › Music's lists, each in the order picked last (its "Sort by" row; 0 their own: A–Z, an
+  // artist's albums oldest first): Songs, Artists, Album artists, Albums, Genres, an artist's albums
+  int sortSongs = 0, sortArtists = 0, sortAlbumArtists = 0, sortAlbums = 0, sortGenres = 0, sortArtistAlbums = 0;
   // the language Rondo speaks (lang/<code>.json); "" until one is picked: the first boot's picker shows
   // while it is empty, and Rondo speaks English meanwhile
   std::string language;
