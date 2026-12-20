@@ -193,6 +193,33 @@ Node responsive(J r) {
   return n;
 }
 
+// the unfiltered search's top result (MusicCardShelf): an artist, an album, a song… as YouTube judged
+// the words, its type from where it leads
+Item topResult(J card) {
+  Node n;
+  J title = key(card, "title");
+  Endpoint ep = endpoint(path(title, "runs", 0, "navigationEndpoint"));
+  if (ep.name.empty()) ep = endpoint(key(card, "onTap"));
+  n.title = text(title);
+  n.id = !ep.browseId.empty() ? ep.browseId : ep.videoId;
+  J sub = key(card, "subtitle");
+  std::vector<Run> rs = runs(sub);
+  if (ep.pageType == "MUSIC_PAGE_TYPE_ARTIST") n.type = "artist", n.subtitle = text(sub);
+  else if (ep.pageType == "MUSIC_PAGE_TYPE_ALBUM") n.type = "album";
+  else if (ep.pageType == "MUSIC_PAGE_TYPE_PLAYLIST") n.type = "playlist";
+  else if (!ep.videoId.empty()) n.type = ep.musicVideoType == "MUSIC_VIDEO_TYPE_ATV" || ep.musicVideoType.empty() ? "song" : "video";
+  else return {};
+  for (const Run& x : rs) {
+    if (starts(x.at.browseId, "UC")) n.people.push_back(x.text);
+    else if (n.album.empty() && starts(x.at.browseId, "MPR")) n.album = x.text;
+    else if (n.type == "album" && numeric(x.text) && x.text.size() == 4) n.year = x.text;
+    else if (isDuration(x.text)) n.duration = clockSeconds(x.text);
+  }
+  if (n.type == "video" && n.people.size() > 1) n.people.resize(1);
+  n.thumb = widest(path(card, "thumbnail", "musicThumbnailRenderer", "thumbnail"));
+  return fromNode(n);
+}
+
 // a card or a row, whichever renderer it is
 Item item(J entry) {
   if (J r = key(entry, "musicTwoRowItemRenderer")) return fromNode(twoRow(r));
@@ -534,28 +561,72 @@ std::string library() {
   return "{\"playlists\":" + json(items) + "}";
 }
 
+// The Y1 plays music: a video first (YouTube's top result is often the music video) gives its place to
+// the song of the same name by the same artist further down, when there is one
+void songFirst(std::vector<Item>& items) {
+  if (items.empty() || items[0].kind != "video") return;
+  auto plain = [](const std::string& t) {
+    std::string o;
+    int depth = 0;
+    for (char ch : t) {
+      unsigned char c = (unsigned char)tolower((unsigned char)ch);
+      if (c == '(' || c == '[') depth++;
+      else if ((c == ')' || c == ']') && depth) depth--;
+      else if (!depth && (isalnum(c) || c >= 0x80)) o += char(c);
+    }
+    return o;
+  };
+  auto firstName = [](const std::string& sub) { return sub.substr(0, std::min(sub.find(','), sub.find(" \xc2\xb7 "))); };
+  const Item& top = items[0];
+  for (size_t k = 1; k < items.size(); k++)
+    if (items[k].kind == "song" && plain(items[k].title) == plain(top.title) && firstName(items[k].subtitle) == firstName(top.subtitle)) {
+      Item song = items[k];
+      items.erase(items.begin() + long(k));
+      items.insert(items.begin(), song);
+      return;
+    }
+}
+
 std::string search(const std::string& q, const std::string& type) {
   static const std::map<std::string, std::string> kParams = {
       {"song", "EgWKAQIIAQ%3D%3D"}, {"video", "EgWKAQIQAQ%3D%3D"}, {"album", "EgWKAQIYAQ%3D%3D"},
       {"artist", "EgWKAQIgAQ%3D%3D"}, {"playlist", "EgWKAQIoAQ%3D%3D"}};
   auto it = kParams.find(type);
-  if (it == kParams.end()) return "";
-  std::string fields = "\"query\":" + quote(q) + ",\"params\":" + quote(it->second);
+  if (it == kParams.end() && type != "all") return "";
+  // "all": YouTube Music's own search, unfiltered: its top result, then its shelves in the order it
+  // judged them (the words an artist's name: the artist first; an album's: the album), one page
+  std::string fields = "\"query\":" + quote(q) + (type == "all" ? "" : ",\"params\":" + quote(it->second));
   return page<Item>(
       "music/search",
-      [fields](Chunk<Item>& c) {
+      [fields, all = type == "all"](Chunk<Item>& c) {
         Doc d;
         if (call("search", fields, d) != 200) return false;
         J list = path(root(d), "contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer", "contents");
         if (!list) return false;
         std::string token;
         each(list, [&](J e) {
+          if (J card = key(e, "musicCardShelfRenderer")) {
+            Item top = topResult(card);
+            c.items.push_back(top);
+            each(key(card, "contents"), [&](J r) {
+              Item x = item(r);  // an artist's songs under it: their rows name no artist
+              if (x.subtitle.empty() && top.kind == "artist") x.subtitle = top.title;
+              c.items.push_back(x);
+            });
+            return;
+          }
           J s = key(e, "musicShelfRenderer");
+          if (J sec = key(e, "itemSectionRenderer")) {  // the unfiltered search (2026): a row a section, mixed by relevance
+            each(key(sec, "contents"), [&](J r) { c.items.push_back(item(r)); });
+            return;
+          }
           if (!s) return;
           each(key(s, "contents"), [&](J r) { c.items.push_back(item(r)); });
           std::string t = str(path(s, "continuations", 0, "nextContinuationData", "continuation"));
           if (!t.empty()) token = t;
         });
+        c.items.erase(std::remove_if(c.items.begin(), c.items.end(), [](const Item& i) { return !i.ok(); }), c.items.end());
+        if (all) songFirst(c.items);
         if (!token.empty()) c.more = [token](Chunk<Item>& n) { return searchMore(token, n); };
         return true;
       },
@@ -666,16 +737,16 @@ std::string song(const std::string& videoId) {
     }
   });
   std::string title, album, albumId, year, cover;
-  std::vector<std::string> artists;
+  std::vector<std::string> artists, artistIds;  // each one's channel (its page), "" when it has none
   int seconds = 0;
   if (n) {
     title = text(key(n, "title"));
     for (const Run& x : runs(key(n, "longBylineText"))) {
-      if (starts(x.at.browseId, "UC")) artists.push_back(x.text);
+      if (starts(x.at.browseId, "UC")) artists.push_back(x.text), artistIds.push_back(x.at.browseId);
       else if (album.empty() && starts(x.at.browseId, "MPR")) album = x.text, albumId = x.at.browseId;
       else if (x.text.size() == 4 && numeric(x.text)) year = x.text;
     }
-    if (artists.empty()) artists.push_back(text(key(n, "shortBylineText")));
+    if (artists.empty()) artists.push_back(text(key(n, "shortBylineText"))), artistIds.push_back("");
     seconds = clockSeconds(text(key(n, "lengthText")));
     cover = widest(key(n, "thumbnail"));
   }
@@ -735,11 +806,14 @@ std::string song(const std::string& videoId) {
     if (!big.empty()) cover = big;
   }
   // artists: each one, as the queue names them (a download writes an ARTIST tag for each)
-  std::string each;
-  for (const std::string& a : artists)
-    if (!a.empty()) each += std::string(each.empty() ? "" : ",") + quote(a);
+  std::string each, ids;
+  for (size_t i = 0; i < artists.size(); i++)
+    if (!artists[i].empty()) {
+      each += std::string(each.empty() ? "" : ",") + quote(artists[i]);
+      ids += std::string(ids.empty() ? "" : ",") + quote(artistIds[i]);
+    }
   return "{\"id\":" + quote(videoId) + ",\"title\":" + quote(title) + ",\"artist\":" + quote(joinNames(artists)) +
-         ",\"artists\":[" + each + "]" +
+         ",\"artists\":[" + each + "],\"artistIds\":[" + ids + "]" +
          ",\"albumArtist\":" + quote(albumArtist) + ",\"album\":" + quote(album) + ",\"albumId\":" + quote(albumId) +
          ",\"year\":" + quote(year) + ",\"track\":" + std::to_string(number) + ",\"tracks\":" + std::to_string(tracks) +
          ",\"cover\":" + quote(cover.empty() ? "" : thumbLink(cover)) + ",\"durationSec\":" + std::to_string(seconds) + "}";

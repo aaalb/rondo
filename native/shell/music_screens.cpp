@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <random>
 
+#include <yyjson.h>
+
 #include "../core/api.h"
 #include "../ui/keyboard.h"
 #include "downloads.h"
@@ -40,6 +42,10 @@ class SongMenuScreen : public MusicListScreen {
     add(tr("music.playNext"), tiles::playNext, [this] { enqueue(true); });
     add(tr("music.addToQueue"), tiles::addToQueue, [this] { enqueue(false); });
     add(tr("music.startRadio"), tiles::startRadio, [this] { startRadio(); })->subtitle = tr("music.startRadioHint");
+    if (!song_.id.empty() && song_.id[0] != '/') {  // YouTube Music's: its pages are asked for when chosen
+      add(tr("music.goToArtist"), tiles::artists, [this] { lookUp(true); });
+      add(tr("music.goToAlbum"), tiles::albums, [this] { lookUp(false); });
+    }
     // Download: saved to the card (Music/YouTube Music), to play with no connection
     std::string file = downloadedSong(song_.id);
     bool going = false;
@@ -89,6 +95,56 @@ class SongMenuScreen : public MusicListScreen {
       openNowPlaying();
     });
   }
+  // the song's artists (each one's page) and album, from /music/song: the one asked for opens; several
+  // artists, a list to choose from
+  void lookUp(bool artist) {
+    list_.setMessage(tr("music.lookingUp"));
+    std::string path = "/music/song/" + Api::escape(song_.id);
+    requests_.get(path, 0, [this, artist, path](int status, const std::string& body) {
+      if (status != 200) return list_.setMessage(offlineOr(tr("music.cantLookUp", {{"problem", httpProblem(status, path)}})));
+      std::vector<Item> artists;
+      Item album;
+      if (yyjson_doc* d = yyjson_read(body.data(), body.size(), 0)) {
+        yyjson_val* r = yyjson_doc_get_root(d);
+        auto text = [](yyjson_val* v) { return yyjson_is_str(v) ? std::string(yyjson_get_str(v)) : std::string(); };
+        yyjson_val* names = yyjson_obj_get(r, "artists");
+        yyjson_val* ids = yyjson_obj_get(r, "artistIds");
+        for (size_t i = 0; i < yyjson_arr_size(names); i++) {
+          Item a;
+          a.kind = "artist", a.title = text(yyjson_arr_get(names, i)), a.id = text(yyjson_arr_get(ids, i));
+          if (!a.id.empty()) artists.push_back(a);
+        }
+        album.kind = "album", album.id = text(yyjson_obj_get(r, "albumId")), album.title = text(yyjson_obj_get(r, "album"));
+        album.subtitle = text(yyjson_obj_get(r, "albumArtist"));
+        yyjson_doc_free(d);
+      }
+      render();  // the menu again, under the page opened
+      if (!artist) {
+        if (album.id.empty()) return list_.setMessage(tr("music.noAlbumPage"));
+        return openMusicItem(album, {});
+      }
+      if (artists.empty()) return list_.setMessage(tr("music.noArtistPage"));
+      if (artists.size() == 1) return openMusicItem(artists[0], {});
+      g_app->push(std::unique_ptr<Screen>(new ArtistChoiceScreen(artists)));
+    });
+  }
+  // a song's artists, when it has several: the one chosen opens
+  class ArtistChoiceScreen : public MusicListScreen {
+   public:
+    explicit ArtistChoiceScreen(const std::vector<Item>& artists) : MusicListScreen(tr("music.itsArtists")) {
+      std::vector<Row> rows;
+      for (const Item& a : artists) {
+        Row r;
+        r.title = a.title;
+        r.tile = &tiles::artists;
+        r.chevron = true;
+        r.onSelect = [a] { openMusicItem(a, {}); };
+        rows.push_back(std::move(r));
+      }
+      list_.setRows(std::move(rows));
+    }
+    bool waitsForContent() const override { return false; }
+  };
   Item song_;
   Requests requests_;
 };
@@ -489,45 +545,85 @@ class MusicSearchScreen : public Screen {
     eps_.clear(), epFirst_ = -1;
     results_.setMessage(tr("music.searching", {{"query", q}}));
     if (podcasts_) return searchPodcasts(q);
-    std::string path = (video_ ? "/video/search?q=" : "/music/search?type=song&q=") + Api::escape(q);
-    // the songs, and (YouTube Music) its shows of the same words: both before the rows, so none moves
-    auto waiting = std::make_shared<int>(video_ ? 1 : 2);
-    auto songs = std::make_shared<std::pair<int, std::string>>();
-    auto shows = std::make_shared<std::vector<Item>>();
-    auto done = [this, q, path, waiting, songs, shows] {
-      if (--*waiting) return;
-      if (songs->first != 200) return results_.setMessage(offlineOr(tr("music.searchFailed", {{"problem", httpProblem(songs->first, path)}})));
+    query_ = q;
+    if (video_) {  // YouTube: the videos, as they come
+      std::string path = "/video/search?q=" + Api::escape(q);
+      requests_.get(path, 0, [this, q, path](int status, const std::string& body) {
+        if (status != 200) return results_.setMessage(offlineOr(tr("music.searchFailed", {{"problem", httpProblem(status, path)}})));
+        ItemsPage page;
+        parseItems(body, page);
+        found_ = page.items;
+        next_ = page.next;
+        if (found_.empty()) return results_.setMessage(tr("music.nothingFound", {{"query", q}}));
+        results_.setRows(rowsFor(page.items));
+      });
+      return;
+    }
+    // YouTube Music: everything mixed as YouTube judged the words (an artist's name: the artist first;
+    // an album's: the album; a song's: the song), or one kind, as Filters chose (paged)
+    std::string path = "/music/search?type=" + filter_ + "&q=" + Api::escape(q);
+    requests_.get(path, 0, [this, q, path](int status, const std::string& body) {
+      if (status != 200) return results_.setMessage(offlineOr(tr("music.searchFailed", {{"problem", httpProblem(status, path)}})));
       ItemsPage page;
-      parseItems(songs->second, page);
+      parseItems(body, page);
       found_ = page.items;
       next_ = page.next;
       std::vector<Row> rows;
-      if (!shows->empty()) {
-        Row p;
-        p.title = tr("podcasts.inSearch", {{"query", q}});
-        std::string names;
-        for (size_t k = 0; k < shows->size() && k < 2; k++) names += (k ? ", " : "") + (*shows)[k].title;
-        p.subtitle = names;
-        p.tile = &tiles::podcasts;
-        p.chevron = true;
-        p.onSelect = [q] { g_app->push(makePodcastSearch(q)); };
-        rows.push_back(p);
+      rows.push_back(filtersRow());
+      if (found_.empty()) {
+        Row none;
+        none.title = tr("music.nothingFound", {{"query", q}});
+        rows.push_back(none);
       }
-      if (found_.empty() && rows.empty()) return results_.setMessage(tr("music.nothingFound", {{"query", q}}));
       for (Row& r : rowsFor(page.items)) rows.push_back(std::move(r));
       results_.setRows(std::move(rows));
-    };
-    requests_.get(path, 0, [songs, done](int status, const std::string& body) {
-      *songs = {status, body};
-      done();
     });
-    if (!video_)
-      requests_.get("/music/search?type=podcast&q=" + Api::escape(q), 0, [shows, done](int status, const std::string& body) {
-        std::vector<Episode> none;
-        if (status == 200) parseEpisodes(body, none, shows.get());
-        done();
-      });
   }
+  // the first row: Filters, and the kind chosen (All at first); its list chooses another, or Podcasts
+  Row filtersRow() {
+    Row r;
+    r.title = tr("music.filters");
+    r.trailing = filterName(filter_);
+    r.tile = &tiles::search;
+    r.chevron = true;
+    r.onSelect = [this] { g_app->push(std::unique_ptr<Screen>(new FiltersScreen(this))); };
+    return r;
+  }
+  static std::string filterName(const std::string& f) {
+    return f == "song" ? tr("library.songs") : f == "album" ? tr("library.albums") : f == "artist" ? tr("library.artists")
+         : f == "playlist" ? tr("common.playlists") : f == "video" ? tr("music.videos") : tr("music.filterAll");
+  }
+  class FiltersScreen : public MusicListScreen {
+   public:
+    explicit FiltersScreen(MusicSearchScreen* search) : MusicListScreen(tr("music.filters")) {
+      std::vector<Row> rows;
+      for (const char* f : {"all", "song", "album", "artist", "playlist", "video"}) {
+        Row r;
+        r.title = filterName(f);
+        if (search->filter_ == f) r.trailing = "\xe2\x9c\x93";  // ✓
+        std::string kind = f;
+        r.onSelect = [search, kind] {
+          g_app->pop();
+          if (search->filter_ == kind) return;
+          search->filter_ = kind;
+          search->search();
+        };
+        rows.push_back(std::move(r));
+      }
+      Row pods;  // its own search: shows and episodes
+      pods.title = tr("podcasts.searchTitle");
+      pods.tile = &tiles::podcasts;
+      pods.chevron = true;
+      std::string q = search->query_;
+      pods.onSelect = [q] {
+        g_app->pop();
+        g_app->push(makePodcastSearch(q));
+      };
+      rows.push_back(std::move(pods));
+      list_.setRows(std::move(rows));
+    }
+    bool waitsForContent() const override { return false; }
+  };
   // Podcasts: shows (one page) and episodes (paged), asked together
   void searchPodcasts(const std::string& q) {
     auto waiting = std::make_shared<int>(2);
@@ -610,6 +706,7 @@ class MusicSearchScreen : public Screen {
   int epFirst_ = -1;
   uint64_t changes_ = 0;
   std::string next_;
+  std::string filter_ = "all", query_;  // YouTube Music: the kind Filters chose; the words searched
   Requests requests_;
 };
 
