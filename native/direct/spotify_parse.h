@@ -50,6 +50,10 @@ struct Page {
 };
 void readPlaylist(yyjson_val* playlistV2, Page& out);
 void readLikedSongs(yyjson_val* tracks, Page& out);
+// An album (getAlbum's albumUnion: type "Album", its songs a page) or one song (getTrack's
+// trackUnion: type "Track", the page that song), as a playlist's page: the owner its artists
+void readAlbum(yyjson_val* albumUnion, Page& out);
+void readTrack(yyjson_val* trackUnion, Page& out);
 
 // The account's library (libraryV3): its playlists, and Liked Songs' count when it's there
 struct Listed {

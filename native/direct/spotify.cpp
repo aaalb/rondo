@@ -405,7 +405,10 @@ void account(Response& out) {
 void playlist(const Request& r, Response& out) {
   std::string id = uriDecode(r.path.substr(18));
   bool liked = id == "liked";
-  if (!liked && !isPlaylistId(id)) return out.error(400, "id");
+  // an album's songs, or one song: "album:<id>", "track:<id>" (spotify_import's links)
+  std::string kind = id.compare(0, 6, "album:") == 0 ? "album" : id.compare(0, 6, "track:") == 0 ? "track" : "";
+  if (!kind.empty() && !isPlaylistId(id.substr(6))) return out.error(400, "id");
+  if (!liked && kind.empty() && !isPlaylistId(id)) return out.error(400, "id");
   int64_t offset = atoll(param(r, "offset").c_str());
   int limit = param(r, "limit").empty() ? 200 : atoi(param(r, "limit").c_str());
   if (offset < 0 || offset > 100000) offset = 0;
@@ -417,7 +420,18 @@ void playlist(const Request& r, Response& out) {
   std::string err;
   Page page;
   std::string at = "\"offset\":" + std::to_string(offset) + ",\"limit\":" + std::to_string(limit);
-  if (liked) {
+  if (!kind.empty()) {
+    std::string uri = "\"uri\":" + quote("spotify:" + kind + ":" + id.substr(6));
+    if (kind == "album" && limit > 50) limit = 50;  // an album's songs come 50 at a time at most
+    at = "\"offset\":" + std::to_string(offset) + ",\"limit\":" + std::to_string(limit);
+    J data = kind == "album" ? query(false, "getAlbum", "{" + uri + ",\"locale\":\"\"," + at + "}", doc, err)
+                             : query(false, "getTrack", "{" + uri + "}", doc, err);
+    if (!data) return fail(out, err);
+    if (kind == "album") readAlbum(key(data, "albumUnion"), page);
+    else readTrack(key(data, "trackUnion"), page);
+    if (page.type != (kind == "album" ? "Album" : "Track")) return out.error(404, "not_found");
+    if (kind == "track") offset = 0;
+  } else if (liked) {
     J data = query(true, "fetchLibraryTracks", "{" + at + "}", doc, err);
     if (!data) return fail(out, err);
     J tracks = path(data, "me", "library", "tracks");

@@ -215,6 +215,43 @@ void readLikedSongs(J tracks, Page& out) {
   });
 }
 
+void readAlbum(J a, Page& out) {
+  out.type = str(key(a, "__typename"));
+  out.name = str(key(a, "name"));
+  out.owner = artistsOf(key(a, "artists"));
+  out.cover = str(path(a, "coverArt", "sources", 0, "url"));
+  J tracks = key(a, "tracksV2");
+  if (J t = key(tracks, "totalCount")) out.total = num(t, -1);
+  each(key(tracks, "items"), [&](J row) {
+    out.rows++;
+    J t = key(row, "track");
+    Song s;
+    s.title = str(key(t, "name"));
+    if (s.title.empty()) return;
+    s.artists = artistsOf(key(t, "artists"));
+    s.album = out.name;
+    s.durationMs = num(path(t, "duration", "totalMilliseconds"));
+    s.id = idOf(str(key(t, "uri")), "track");
+    out.songs.push_back(std::move(s));
+  });
+}
+
+void readTrack(J t, Page& out) {
+  out.type = str(key(t, "__typename"));
+  if (out.type != "Track") return;
+  Song s;
+  s.title = str(key(t, "name"));
+  std::string first = artistsOf(key(t, "firstArtist")), others = artistsOf(key(t, "otherArtists"));
+  s.artists = first + (!first.empty() && !others.empty() ? ", " : "") + others;
+  s.album = str(path(t, "albumOfTrack", "name"));
+  s.durationMs = num(path(t, "duration", "totalMilliseconds"));
+  s.id = idOf(str(key(t, "uri")), "track");
+  out.name = s.title, out.owner = s.artists;
+  out.cover = str(path(t, "albumOfTrack", "coverArt", "sources", 0, "url"));
+  out.total = 1, out.rows = 1;
+  if (!s.title.empty()) out.songs.push_back(std::move(s));
+}
+
 void readLibrary(J lib, LibraryPage& out) {
   if (J t = key(lib, "totalCount")) out.total = num(t, -1);
   each(key(lib, "items"), [&](J row) {

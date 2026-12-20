@@ -160,13 +160,22 @@ std::string spotifyPlaylistId(const std::string& link) {
   while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
   while (!l.empty() && isspace((unsigned char)l[0])) l.erase(0, 1);
   if (l == "liked") return l;
-  size_t at = l.find("playlist/");
-  if (at == std::string::npos) at = l.find("playlist:");
-  size_t from = at == std::string::npos ? 0 : at + 9;
+  // a playlist's link (its id alone); an album's or a song's ("album:<id>", "track:<id>": the album
+  // whole, or the one song; open.spotify.com/intl-it/track/… as well)
+  std::string kind;
+  size_t at = std::string::npos, from = 0;
+  for (const char* k : {"playlist", "album", "track"}) {
+    size_t n = strlen(k);
+    for (char sep : {'/', ':'}) {
+      size_t f = l.find(std::string(k) + sep);
+      if (f != std::string::npos && (at == std::string::npos || f < at)) at = f, from = f + n + 1, kind = k;
+    }
+  }
   std::string id;
   for (size_t i = from; i < l.size() && isalnum((unsigned char)l[i]) && id.size() < 40; i++) id += l[i];
   if (at == std::string::npos && id.size() != l.size()) return "";  // not a link, and not an id alone
-  return id.size() == 22 ? id : "";
+  if (id.size() != 22) return "";
+  return kind.empty() || kind == "playlist" ? id : kind + ":" + id;
 }
 
 int readFirstPage(const std::string& id, int status, const std::string& body, SpotifyImport& out, int64_t& next, std::string& why) {

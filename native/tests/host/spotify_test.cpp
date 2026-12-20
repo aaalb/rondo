@@ -157,12 +157,45 @@ static void testLibrary() {
   CHECK(!isPlaylistId("37i9dQZF1DXcBWIGoYBM5") && !isPlaylistId("37i9dQZF1DXcBWIGoYBM5/") && !isPlaylistId("liked"));
 }
 
+static void testAlbumAndTrack() {
+  yyjson_doc* d = parse(R"({"data":{"albumUnion":{"__typename":"Album","name":"Watch The Throne",
+      "artists":{"items":[{"profile":{"name":"JAY-Z"}},{"profile":{"name":"Kanye West"}}]},
+      "coverArt":{"sources":[{"url":"https://i.scdn.co/image/a"}]},
+      "tracksV2":{"totalCount":12,"items":[{"uid":"x","track":{"name":"Otis","uri":"spotify:track:7r6PigmGzlB3YPB7wvBBbi",
+        "duration":{"totalMilliseconds":178000},"artists":{"items":[{"profile":{"name":"JAY-Z"}},{"profile":{"name":"Otis Redding"}}]}}}]}}}})");
+  Page a;
+  readAlbum(yyjson_ptr_get(yyjson_doc_get_root(d), "/data/albumUnion"), a);
+  CHECK(a.type == "Album" && a.total == 12 && a.rows == 1 && a.songs.size() == 1);
+  CHECK_EQ(a.owner, "JAY-Z, Kanye West");
+  CHECK_EQ(a.songs[0].artists, "JAY-Z, Otis Redding");
+  CHECK_EQ(a.songs[0].album, "Watch The Throne");
+  CHECK_EQ(a.songs[0].id, "7r6PigmGzlB3YPB7wvBBbi");
+  yyjson_doc_free(d);
+  d = parse(R"({"data":{"trackUnion":{"__typename":"Track","name":"That's My Bitch","uri":"spotify:track:1BMzxGds8WSK39p4y432fl",
+      "duration":{"totalMilliseconds":202560},"firstArtist":{"items":[{"profile":{"name":"JAY-Z"}}]},
+      "otherArtists":{"items":[{"profile":{"name":"Kanye West"}}]},
+      "albumOfTrack":{"name":"Watch The Throne","coverArt":{"sources":[{"url":"https://i.scdn.co/image/a"}]}}}}})");
+  Page t;
+  readTrack(yyjson_ptr_get(yyjson_doc_get_root(d), "/data/trackUnion"), t);
+  CHECK(t.type == "Track" && t.total == 1 && t.songs.size() == 1 && t.songs[0].durationMs == 202560);
+  CHECK_EQ(t.songs[0].artists, "JAY-Z, Kanye West");
+  CHECK_EQ(t.name, "That's My Bitch");
+  CHECK_EQ(t.cover, "https://i.scdn.co/image/a");
+  yyjson_doc_free(d);
+  d = parse(R"({"data":{"trackUnion":{"__typename":"NotFound"}}})");
+  Page none;
+  readTrack(yyjson_ptr_get(yyjson_doc_get_root(d), "/data/trackUnion"), none);
+  CHECK(none.type == "NotFound" && none.songs.empty());
+  yyjson_doc_free(d);
+}
+
 int main() {
   testCodes();
   testWebPlayer();
   testCookies();
   testPlaylist();
   testLibrary();
+  testAlbumAndTrack();
   if (failures) fprintf(stderr, "%d failed\n", failures);
   else printf("spotify: all passed\n");
   return failures ? 1 : 0;
