@@ -194,6 +194,12 @@ void drawIcon(Pen& p, Icon kind, float level) {
                 p.poly({21, 13, 21, 16, 6, 16}, false), p.poly({9, 13, 6, 16, 9, 19}, false)},
                1.8f);
       break;
+    case Icon::RepeatOne:  // Repeat's loop, narrower, and a bold 1 beside it (one in the middle didn't read at its size)
+      p.stroke({p.poly({2, 11, 2, 8, 13, 8}, false), p.poly({10.5f, 5.5f, 13, 8, 10.5f, 10.5f}, false),
+                p.poly({15, 13, 15, 16, 4, 16}, false), p.poly({6.5f, 13.5f, 4, 16, 6.5f, 18.5f}, false)},
+               1.8f);
+      p.stroke({p.poly({18.2f, 8, 21, 5.6f, 21, 18.6f}, false)}, 2.6f);
+      break;
     case Icon::Volume:
       p.fill({p.poly({3, 9, 7, 9, 12, 4, 12, 20, 7, 15, 3, 15}, true)});
       p.stroke({p.arc(10, 7, 20, 17, -55, 110)}, 2);

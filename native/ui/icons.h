@@ -33,6 +33,8 @@ enum class Icon : uint8_t {
   WhatsAppMark, MusicMark,
   // the battery's two parts: the outline and tip (icon color) and the charge (by level)
   BatteryFrame, BatteryCharge,
+  // Repeat One: Repeat's arrows with a 1 between them
+  RepeatOne,
 };
 
 class Icons {

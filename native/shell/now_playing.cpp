@@ -3,8 +3,9 @@
 // volume. Center switches to the lyrics and back; holding center opens options (scrub with the wheel,
 // up next, shuffle, repeat); holding Next/Prev scrubs faster the longer it is held (Scrubber).
 //
-// The layout is 1.0.x's view tree worked out at its sizes: a 24-unit header, the body (140-unit
-// artwork, the text column beside it) and the progress with the times under it.
+// The layout: a 24-unit header, the cover in the middle (112 units), the title, the artist and the
+// album and the song up next centered under it, then the progress (in the cover's color) and under it
+// the time, shuffle, play or pause, repeat, and the time left.
 #include <math.h>
 #include <string.h>
 
@@ -25,6 +26,20 @@
 #include "scrub.h"
 
 namespace rondo::shell {
+
+namespace {
+// the look: the cover in the middle, the words centered under it
+constexpr int kArtDp = 104;  // room under it for a title on two lines
+constexpr float kTitleSp = 17, kSubSp = 12;
+// the backdrop: the artwork decoded at this size and blurred (box blur, three passes), then stretched
+constexpr int kBackdropPx = 48, kBackdropBlur = 4;
+// "Kanye West · Yandhi": the artist and the album on one line
+std::string subLine(const std::string& subtitle) {
+  auto parts = firstAndRest(subtitle);
+  if (parts.first.empty()) return parts.second;
+  return parts.second.empty() ? parts.first : parts.first + " \xc2\xb7 " + parts.second;
+}
+}  // namespace
 
 void progressBar(Env& e, Rect r, Color track, Color played, float fraction, int thumbDp, int barDp, float marker,
                  Color bufferedColor, float buffered) {
@@ -450,14 +465,17 @@ class NowPlayingScreen : public Screen {
     std::string path = s.index >= 0 ? std::string(s.path) : std::string();
     noticeChange(path, s);
     float t = changeT(e.now);  // 1: no change under way
-    int art = e.dp(140);
-    // the backdrop: the artwork shrunk to 6 x 6 pixels, stretched over the screen (ArtColor.blurred); the
-    // one before under it while a change fades it in
+    int art = e.dp(kArtDp);
+    // the backdrop: the artwork decoded small and blurred (a real blur: the old one was 6 x 6 pixels
+    // stretched, blocks you could see), its middle over the screen; the one before under it while a
+    // change fades it in
     auto backdrop = [&](const std::string& p, float alpha) {
       float a = 0;
       if (!p.empty())
-        if (const Texture* tx = e.covers.get(artOf(p, 400), 6, 6, -art, e.now, &a, 3 * 1000 * kMs))
-          e.c.image(*tx, {0, 0, w, h}, {0, 0, 1, 1}, 0, withAlpha(white, a * alpha));
+        if (const Texture* tx = e.covers.get(artOf(p, 400), kBackdropPx, kBackdropPx, kBackdropBlur, e.now, &a, 3 * 1000 * kMs)) {
+          float part = std::min(1.f, h / w);  // the square's middle band, as tall as the screen is to its width
+          e.c.image(*tx, {0, 0, w, h}, {0, (1 - part) / 2, 1, part}, 0, withAlpha(white, a * alpha));
+        }
     };
     if (t < 1) backdrop(fromPath_, 1);
     backdrop(path, t < 1 ? t : 1);
@@ -470,8 +488,9 @@ class NowPlayingScreen : public Screen {
       e.c.layer(0);
       return;
     }
+    e.c.fillGradient({0, h * 0.55f, w, h * 0.45f}, 0x00000000, 0x70000000);  // the words and the bar stand out
 
-    // ---- header: NOW PLAYING, "3 of 12", the status icons ----
+    // ---- header: NOW PLAYING, "3 of 12 · OPUS · Library", the status icons ----
     int headH = e.dp(24);
     e.c.layer(4);
     Label np = label(e, tr("nowPlaying.header"), 11, true);
@@ -481,41 +500,50 @@ class NowPlayingScreen : public Screen {
     int64_t shownPos = scrub_.active ? scrub_.target : s.positionMs;
     BookView bv = bookView(s, shownPos);
     noticeChapter(bv);
-    if (bv.b && !bv.b->skips && bv.chapter >= 0) {
-      std::string pos = tr("book.np.chapterOf", {{"number", bv.chapter + 1}, {"total", bv.b->chapters.size()}});
+    std::string source = path.empty()     ? ""
+                         : book           ? tr("book.left", {{"time", listenTime(std::max<int64_t>(0, book->lengthMs - bookMsOf(book->fileMs, {s.index, shownPos})), bv.speed)}})
+                         : isStream(path) ? std::string(s.codec[0] ? s.codec : "AAC")
+                                          : upperExt(path);  // the format alone: the header has little room
+    std::string where;
+    if (bv.b && !bv.b->skips && bv.chapter >= 0)
+      where = tr("book.np.chapterOf", {{"number", bv.chapter + 1}, {"total", bv.b->chapters.size()}});
+    else if (s.count > 1 && !bv.b)
+      where = tr("nowPlaying.position", {{"pos", s.index + 1}, {"total", s.count}});
+    if (!source.empty()) where = where.empty() ? source : where + " \xc2\xb7 " + source;
+    if (!where.empty()) {
       float px = hx + np.w + e.dp(8);
-      Label pl = label(e, pos, 11, false, iconsLeft - px);
-      drawLabel(e, pl, px, float((headH - pl.h) / 2), whiteA(160));
-    } else if (s.count > 1 && !bv.b) {
-      std::string pos = tr("nowPlaying.position", {{"pos", s.index + 1}, {"total", s.count}});
-      float px = hx + np.w + e.dp(8);
-      Label pl = label(e, pos, 11, false, iconsLeft - px);
+      Label pl = label(e, where, 11, false, iconsLeft - e.dp(8) - px);
       drawLabel(e, pl, px, float((headH - pl.h) / 2), whiteA(160));
     }
 
-    // ---- body: the artwork and the column beside it ----
-    float ax = float(e.dp(12)), ay = float(headH + e.dp(4));
+    // ---- the cover, in the middle ----
+    float ax = float((int(w) - art) / 2), ay = float(headH + e.dp(2));
     Rect ar{ax, ay, float(art), float(art)};
-    int note = e.dp(44);
+    float radius = e.dpf(8);
+    int note = e.dp(40);
+    for (int k = 1; k <= 3; k++) {  // its shadow: soft, a little below it
+      float g = e.dpf(float(k) * 1.5f);
+      e.c.shape({ar.x - g, ar.y - g + e.dpf(2), ar.w + 2 * g, ar.h + 2 * g}, radius + g, 0x1a000000);
+    }
+    e.c.shape(ar, radius, whiteA(40));
     e.icons.draw(e.c, book ? Icon::Book : Icon::Note, {ax + float((art - note) / 2), ay + float((art - note) / 2), float(note), float(note)},
                  whiteA(120));  // under the artwork: what shows without one
     e.c.layer(5);
-    e.c.shape(ar, e.dpf(6), whiteA(70));
-    // the cover: a song change slides the new one in from its side, inside the cover's frame, the one
-    // before out to the other side
+    // a song change slides the new cover in from its side, inside the cover's frame, the one before out
+    // to the other side
     float slide = float(art), ease = t < 1 ? 1.f - (1.f - t) * (1.f - t) * (1.f - t) : 1.f;
     e.c.pushClip(ar);
     if (t < 1 && !fromPath_.empty()) {
       float a = 0;
       if (const Texture* tx = e.covers.get(artOf(fromPath_, 400), art, art, 0, e.now, &a, 3 * 1000 * kMs))
-        e.c.image(*tx, {ar.x - changeDir_ * ease * slide, ar.y, ar.w, ar.h}, {0, 0, 1, 1}, e.dpf(6), withAlpha(white, a * (1 - ease * 0.6f)));
+        e.c.image(*tx, {ar.x - changeDir_ * ease * slide, ar.y, ar.w, ar.h}, {0, 0, 1, 1}, radius, withAlpha(white, a * (1 - ease * 0.6f)));
     }
     if (!path.empty()) {
       float a = 0;
       // missing artwork is asked again every 3 s, playing or not (NowPlayingScreen's artRetry)
       if (const Texture* tx = e.covers.get(artOf(path, 400), art, art, 0, e.now, &a, 3 * 1000 * kMs)) {
         float dx = t < 1 ? changeDir_ * (1 - ease) * slide : 0;
-        e.c.image(*tx, {ar.x + dx, ar.y, ar.w, ar.h}, {0, 0, 1, 1}, e.dpf(6), withAlpha(white, a));
+        e.c.image(*tx, {ar.x + dx, ar.y, ar.w, ar.h}, {0, 0, 1, 1}, radius, withAlpha(white, a));
         artMissing_ = false;
       } else {
         artMissing_ = isStream(path);
@@ -524,33 +552,37 @@ class NowPlayingScreen : public Screen {
       artMissing_ = false;
     }
     e.c.popClip();
+
+    // ---- the words, centered: the title, then the artist and the album on one line ----
     e.c.layer(6);
-    float cx = ax + art + e.dp(14), cw = w - e.dp(12) - cx;
+    float margin = float(e.dp(16)), cw = w - 2 * margin;
     if (t >= 1) warmNeighbors(e, s, art, cw);
-    float cy = ay + e.dp(2), bottom = ay + art;
-    // the title, artist and album: the new ones slide a little and fade in, the ones before out
+    float ty = ay + art + e.dp(8);
+    int lineH = label(e, "0", kTitleSp, true).h, subH = label(e, "0", kSubSp, false).h;
+    // a long title takes two lines (then "…"), never more: the lines under it move down for it, the
+    // song before's and the new one's apart, so a change slides each with its own
+    auto titleLines = [&](const std::string& p) {
+      if (p.empty()) return std::vector<Label>{label(e, tr("nowPlaying.nothingPlaying"), kTitleSp, true, cw)};
+      const std::string& name = book && std::find(book->paths.begin(), book->paths.end(), p) != book->paths.end() ? book->title : songInfo(p).title;
+      return wrap(e, name, kTitleSp, true, cw, 2);
+    };
+    std::vector<Label> lines = titleLines(path);
+    int titleH = lineH * int(std::max<size_t>(1, lines.size()));
+    auto centered = [&](const Label& l, float dx, float y, Color c) { drawLabel(e, l, std::floor((w - l.w) / 2) + dx, y, c); };
     auto songText = [&](const std::string& p, float dx, float alpha) {
       SongInfo song = p.empty() ? SongInfo{tr("nowPlaying.nothingPlaying"), ""} : songInfo(p);
       if (book && !p.empty() && std::find(book->paths.begin(), book->paths.end(), p) != book->paths.end())
         song = {book->title, book->author};  // an audiobook: its title and author, its chapter below
-      auto parts = firstAndRest(song.subtitle);
-      float y = cy;
+      std::vector<Label> ls = p == path ? lines : titleLines(p);
       e.c.pushAlpha(alpha);
-      for (const Label& l : wrap(e, song.title, 17, true, cw, 2)) {
-        drawLabel(e, l, cx + dx, y, white);
-        y += l.h;
-      }
-      Label artist = label(e, parts.first, 13, false, cw);
-      y += e.dp(4);
-      drawLabel(e, artist, cx + dx, y, whiteA(230));
-      y += artist.h + e.dp(2);
-      Label album = label(e, parts.second, 11, false, cw);
-      drawLabel(e, album, cx + dx, y, whiteA(160));
+      float y = ty;
+      for (const Label& l : ls) centered(l, dx, y, white), y += l.h;
+      centered(label(e, subLine(song.subtitle), kSubSp, false, cw), dx, y + e.dp(2), whiteA(210));
       e.c.popAlpha();
     };
     float shift = float(e.dp(24));
     if (t < 1) {
-      e.c.pushClip({cx, cy, cw, bottom - cy});
+      e.c.pushClip({margin, ty, cw, float(2 * lineH + e.dp(2) + subH)});
       // one after the other: the old words gone before the new ones show, never both at once
       songText(fromPath_, -changeDir_ * ease * shift, std::max(0.f, 1 - ease / 0.4f));
       songText(path, changeDir_ * (1 - ease) * shift, std::max(0.f, (ease - 0.4f) / 0.6f));
@@ -558,58 +590,27 @@ class NowPlayingScreen : public Screen {
     } else {
       songText(path, 0, 1);
     }
-    // from the bottom: the modes row, the song up next, "UP NEXT" (an audiobook: its speed and the
-    // book's time left, the chapter and its time left)
-    int iconW = e.dp(15), iconH = e.dp(13);
-    std::string source = path.empty()     ? ""
-                         : book           ? tr("book.left", {{"time", listenTime(std::max<int64_t>(0, book->lengthMs - bookMsOf(book->fileMs, {s.index, shownPos})), bv.speed)}})
-                         : isStream(path) ? tr("nowPlaying.streaming", {{"codec", s.codec[0] ? s.codec : "AAC"}})
-                                          : tr("nowPlaying.fromLibrary", {{"format", upperExt(path)}});
-    float mx = cx;  // the marks' row: shuffle and repeat (music), the speed (a book), the sleep timer
-    Label probe = label(e, "0", 10, false);
-    int modesH = std::max(iconH, probe.h);
-    float my = bottom - modesH;
-    if (!book) {
-      e.icons.draw(e.c, Icon::Shuffle, {mx, my + float((modesH - iconH) / 2), float(iconW), float(iconH)}, s.shuffle ? white : whiteA(90));
-      mx += iconW + e.dp(12);
-      e.icons.draw(e.c, Icon::Repeat, {mx, my + float((modesH - iconH) / 2), float(iconW), float(iconH)}, s.repeat ? white : whiteA(90));
-      mx += iconW;
-    } else if (bv.speed != 100) {  // the speed's badge: white, the number dark
-      Label sp = label(e, speedLabel(bv.speed), 9, true);
-      int bw = sp.w + e.dp(8), bh = std::max(iconH, sp.h + e.dp(2));
-      Rect br{mx, my + float((modesH - bh) / 2), float(bw), float(bh)};
-      e.c.shape(br, e.dpf(4), white);  // in the text's layer, in order: the number over it
-      drawLabel(e, sp, br.x + float((bw - sp.w) / 2), br.y + float((bh - sp.h) / 2), e.p.dark);
-      mx += bw;
-    }
-    std::string sleep = sleepMark();
-    if (!sleep.empty()) {  // the sleep timer running: the moon and what's left
-      if (mx > cx) mx += e.dp(10);
-      int mw = e.dp(11);
-      e.icons.draw(e.c, Icon::Moon, {mx, my + float((modesH - mw) / 2), float(mw), float(mw)}, white);
-      mx += mw + e.dp(3);
-      Label sl = label(e, sleep, 10, false, cx + cw - mx);
-      drawLabel(e, sl, mx, my + float((modesH - sl.h) / 2), white);
-      mx += sl.w;
-    }
-    float srcX = std::max(mx + e.dp(8), cx + (book ? 0.f : float(iconW + e.dp(12) + iconW)));
-    Label src = label(e, source, 10, false, cx + cw - srcX);
-    drawLabel(e, src, cx + cw - src.w, my + float((modesH - src.h) / 2), whiteA(170));
+    // the line under them: the song up next (an audiobook: the chapter and its time left)
+    float ny = ty + titleH + e.dp(2) + subH + e.dp(7);
+    auto headAndText = [&](const std::string& head, const std::string& text, float dx) {
+      Label hl = label(e, head, 9, true);
+      float gap = float(e.dp(6));
+      Label tl = label(e, text, 11, false, std::max(0.f, cw - hl.w - gap));
+      float gw = hl.w + gap + tl.w, gx = std::floor((w - gw) / 2) + dx;
+      int lineH = std::max(hl.h, tl.h);
+      drawLabel(e, hl, gx, ny + float((lineH - hl.h) / 2), whiteA(140));
+      drawLabel(e, tl, gx + hl.w + gap, ny + float((lineH - tl.h) / 2), whiteA(190));
+    };
     if (book) {
       // the chapter: its name, and how long it has left at the book's speed; a new one fades in
       float ct = chapterT(e.now), ce = 1.f - (1.f - ct) * (1.f - ct);
       e.c.pushAlpha(ct < 1 ? std::max(0.f, (ce - 0.3f) / 0.7f) : 1.f);
       float slideX = ct < 1 ? chapterDir_ * (1 - ce) * float(e.dp(16)) : 0;
-      if (!book->skips && bv.chapter >= 0) {
-        Label nl = label(e, chapterName(*book, bv.chapter), 11, false, cw);
-        float ny = my - e.dp(8) - nl.h;
-        drawLabel(e, nl, cx + slideX, ny, whiteA(220));
-        std::string left = tr("book.np.leftInChapter", {{"time", listenTime(std::max<int64_t>(0, bv.hi - shownPos), bv.speed)}});
-        Label up = label(e, left, 9, true, cw);
-        drawLabel(e, up, cx + slideX, ny - e.dp(1) - up.h, whiteA(150));
-      }
+      if (!book->skips && bv.chapter >= 0)
+        headAndText(tr("book.np.leftInChapter", {{"time", listenTime(std::max<int64_t>(0, bv.hi - shownPos), bv.speed)}}),
+                    chapterName(*book, bv.chapter), slideX);
       e.c.popAlpha();
-    } else {
+    } else if (!path.empty()) {
       std::string next = "\xe2\x80\x94";
       if (s.nextIndex >= 0 && s.nextIndex < int(g_player.queue().size())) {
         SongInfo n = songInfo(g_player.queue()[size_t(s.nextIndex)]);
@@ -617,51 +618,68 @@ class NowPlayingScreen : public Screen {
         next = n.title;
         if (!by.empty()) next = next.empty() ? by : next + " \xc2\xb7 " + by;
       }
-      Label nl = label(e, next, 11, false, cw);
-      float ny = my - e.dp(8) - nl.h;
-      drawLabel(e, nl, cx, ny, whiteA(220));
-      Label up = label(e, tr("nowPlaying.upNextHeader"), 9, true, cw);
-      drawLabel(e, up, cx, ny - e.dp(1) - up.h, whiteA(150));
+      headAndText(tr("nowPlaying.upNextHeader"), next, 0);
     }
 
-    // ---- bottom: the progress and the times ----
+    // ---- bottom: the progress, in the cover's color, and under it the time, the modes, the time left ----
     int64_t d = s.durationMs;
     int64_t pos = scrub_.active ? scrub_.target : s.positionMs;
     // an audiobook: the chapter's part of the file, in listening time at its speed
     int64_t barLo = bv.b ? bv.lo : 0, barLen = bv.b ? bv.hi - bv.lo : d;
     auto shown = [&](int64_t ms) { return bv.b ? (ms - barLo) * 100 / std::max(1, bv.speed) : ms; };
     Label el = label(e, formatTime(int(std::max<int64_t>(0, shown(pos)) / 1000)), 11, false);
-    float timesH = float(el.h);
-    float by = h - e.dp(6) - timesH;
+    int iconW = e.dp(15), iconH = e.dp(13), playW = e.dp(12);
+    float rowH = float(std::max(el.h, iconH));
+    float by = h - e.dp(8) - rowH;
     float barH = float(e.dp(12));
-    float barY = by - e.dp(2) - barH;
-    float bx = float(e.dp(10)), bw = w - 2 * bx;
+    float barY = by - e.dp(1) - barH;
+    float bx = margin - e.dp(4), bw = w - 2 * bx;
+    Color played = white;
+    Color c;
+    if (!path.empty() && artColor(e, artOf(path, 400), art, &c)) played = mix(c, white, 0.45f);
     e.c.layer(5);
-    progressBar(e, {bx, barY, bw, barH}, whiteA(70), white, barLen > 0 ? float(s.positionMs - barLo) / float(barLen) : 0, 9, 3,
+    progressBar(e, {bx, barY, bw, barH}, whiteA(60), played, barLen > 0 ? float(s.positionMs - barLo) / float(barLen) : 0, 9, 4,
                 scrub_.fraction(d));
     e.c.layer(6);
-    float tx = bx + e.dp(4), tw = bw - 2 * e.dp(4);
-    // weights 1 : 2 : 1, shared out as LinearLayout does
-    int total = int(tw), w1 = total * 1 / 4, w2 = (total - w1) * 2 / 3, w3 = total - w1 - w2;
-    drawLabel(e, el, tx, by, whiteA(220));
+    drawLabel(e, el, margin, by + (rowH - el.h) / 2, whiteA(220));
     int64_t remain = bv.b ? std::max<int64_t>(0, shown(barLo + barLen) / 1000 - shown(pos) / 1000) : std::max<int64_t>(0, d / 1000 - pos / 1000);
     Label rem = label(e, "-" + formatTime(int(remain)), 11, false);
-    drawLabel(e, rem, tx + w1 + w2 + w3 - rem.w, by, whiteA(220));
-    std::string state = scrub_.active ? tr("nowPlaying.scrubHint")
-                        : s.buffering ? tr("nowPlaying.loading")
-                        : s.playing   ? tr("nowPlaying.playing")
-                                      : tr("nowPlaying.paused");
-    int ic = e.dp(9), gap = e.dp(5);
-    Label st = label(e, state, 11, false);
-    int groupW = (scrub_.active ? 0 : ic + gap) + st.w;
-    int groupH = std::max(scrub_.active ? 0 : ic, st.h);
-    float gx = tx + w1 + float((w2 - groupW) / 2);
-    float gy = by + float((int(timesH) - groupH) / 2);
-    if (!scrub_.active) {
-      e.icons.draw(e.c, s.playing ? Icon::Play : Icon::Pause, {gx, gy + float((groupH - ic) / 2), float(ic), float(ic)}, white);
-      gx += ic + gap;
+    drawLabel(e, rem, w - margin - rem.w, by + (rowH - rem.h) / 2, whiteA(220));
+    // the middle: what's happening while it scrubs or loads; else shuffle, play or pause, repeat (an
+    // audiobook: its speed), and the sleep timer when it runs
+    float mid = w / 2, room = w - 2 * margin - 2 * float(std::max(el.w, rem.w)) - e.dp(16);
+    if (scrub_.active || s.buffering) {
+      Label st = label(e, scrub_.active ? tr("nowPlaying.scrubHint") : tr("nowPlaying.loading"), 11, false, room);
+      drawLabel(e, st, std::floor(mid - st.w / 2), by + (rowH - st.h) / 2, white);
+    } else {
+      std::string sleep = sleepMark();
+      Label sl = label(e, sleep, 10, false);
+      Label sp = label(e, book ? speedLabel(bv.speed) : "", 9, true);
+      float gap = float(e.dp(18));
+      float groupW = playW + (book ? (bv.speed != 100 ? sp.w + e.dp(8) + gap : 0) : 2 * (iconW + gap));
+      if (!sleep.empty()) groupW += gap + e.dp(11) + e.dp(3) + sl.w;
+      float gx = std::floor(mid - groupW / 2), cy = by + rowH / 2;
+      auto icon = [&](Icon i, float iw, float ih, Color col) {
+        e.icons.draw(e.c, i, {gx, cy - ih / 2, iw, ih}, col);
+        gx += iw + gap;
+      };
+      if (!book) icon(Icon::Shuffle, float(iconW), float(iconH), s.shuffle ? white : whiteA(90));
+      else if (bv.speed != 100) {  // the speed's badge: white, the number dark
+        int bw2 = sp.w + e.dp(8), bh = std::max(iconH, sp.h + e.dp(2));
+        Rect br{gx, cy - float(bh) / 2, float(bw2), float(bh)};
+        e.c.shape(br, e.dpf(4), white);
+        drawLabel(e, sp, br.x + float((bw2 - sp.w) / 2), br.y + float((bh - sp.h) / 2), e.p.dark);
+        gx += bw2 + gap;
+      }
+      icon(s.playing ? Icon::Play : Icon::Pause, float(playW), float(playW), white);
+      if (!book) icon(s.repeat == 2 ? Icon::RepeatOne : Icon::Repeat, float(iconW), float(iconH), s.repeat ? white : whiteA(90));
+      if (!sleep.empty()) {  // the sleep timer running: the moon and what's left
+        int mw = e.dp(11);
+        icon(Icon::Moon, float(mw), float(mw), white);
+        gx -= gap - e.dp(3);
+        drawLabel(e, sl, gx, cy - sl.h / 2.f, white);
+      }
     }
-    drawLabel(e, st, gx, gy + float((groupH - st.h) / 2), white);
 
     if (scrub_.active) {
       if (bv.b) drawScrubBubble(e, w, h, shown(scrub_.target), shown(scrub_.from));
@@ -1060,7 +1078,9 @@ class NowPlayingScreen : public Screen {
       if (on) e.c.shape(r, e.dpf(6), white);
       int g = e.dp(14), gx = e.dp(10);
       Color ink = on ? e.p.dark : white;
-      e.icons.draw(e.c, optionGlyph(opts[size_t(i)]), {r.x + gx, r.y + float((rowH - g) / 2), float(g), float(g)}, ink);
+      Icon glyph = optionGlyph(opts[size_t(i)]);
+      if (glyph == Icon::Repeat && s.repeat == 2) glyph = Icon::RepeatOne;
+      e.icons.draw(e.c, glyph, {r.x + gx, r.y + float((rowH - g) / 2), float(g), float(g)}, ink);
       float tx = r.x + gx + g + e.dp(9);
       Label l = label(e, optionLabel(opts[size_t(i)], s), 13, on, r.x + r.w - e.dp(10) - tx);
       drawLabel(e, l, tx, r.y + float((rowH - l.h) / 2), ink);
@@ -1138,10 +1158,8 @@ class NowPlayingScreen : public Screen {
       for (const std::string& p : neighbors_) {
         if (p.empty()) continue;
         SongInfo song = songInfo(p);
-        auto parts = firstAndRest(song.subtitle);
-        wrap(e, song.title, 17, true, cw, 2);
-        label(e, parts.first, 13, false, cw);
-        label(e, parts.second, 11, false, cw);
+        wrap(e, song.title, kTitleSp, true, cw, 2);
+        label(e, subLine(song.subtitle), kSubSp, false, cw);
       }
     }
     for (const std::string& p : neighbors_) {
@@ -1150,7 +1168,7 @@ class NowPlayingScreen : public Screen {
       if (a.empty()) continue;
       float alpha = 0;
       e.covers.get(a, art, art, 0, e.now, &alpha, 3 * 1000 * kMs);
-      e.covers.get(a, 6, 6, -art, e.now, &alpha, 3 * 1000 * kMs);
+      e.covers.get(a, kBackdropPx, kBackdropPx, kBackdropBlur, e.now, &alpha, 3 * 1000 * kMs);
     }
   }
   uint64_t neighborsKey_ = ~0ull, shapedKey_ = ~0ull;
