@@ -18,7 +18,8 @@ void ShelfView::setShelves(std::vector<Shelf> shelves, bool keepSelection) {
   shelves_ = std::move(shelves);
   order_.clear();
   for (int s = 0; s < int(shelves_.size()); s++)
-    for (int c = 0; c < int(shelves_[size_t(s)].cards.size()); c++) order_.push_back({s, c});
+    for (int c = 0; c < int(shelves_[size_t(s)].cards.size()); c++)
+      if (!compact || c == 0) order_.push_back({s, c});
   at_ = keepSelection && was < int(order_.size()) ? was : 0;
   slide_.assign(shelves_.size(), Spring());
   slideTo_.assign(shelves_.size(), 0.f);
@@ -29,12 +30,26 @@ void ShelfView::setShelves(std::vector<Shelf> shelves, bool keepSelection) {
 void ShelfView::appendShelves(std::vector<Shelf> more) {
   for (Shelf& s : more) {
     int at = int(shelves_.size());
-    for (int c = 0; c < int(s.cards.size()); c++) order_.push_back({at, c});
+    for (int c = 0; c < int(s.cards.size()); c++)
+      if (!compact || c == 0) order_.push_back({at, c});
     shelves_.push_back(std::move(s));
     slide_.push_back(Spring());
     slideTo_.push_back(0.f);
   }
   w_ = 0;  // laid out again; the place stays
+}
+
+void ShelfView::insertShelves(int at, std::vector<Shelf> more) {
+  if (more.empty()) return;
+  at = std::max(0, std::min(at, int(shelves_.size())));
+  std::pair<int, int> was = order_.empty() ? std::make_pair(0, 0) : order_[size_t(at_)];
+  int n = int(more.size());
+  if (!order_.empty() && was.first >= at) was.first += n;
+  std::vector<Shelf> all = std::move(shelves_);
+  all.insert(all.begin() + at, std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+  setShelves(std::move(all));
+  for (size_t i = 0; i < order_.size(); i++)
+    if (order_[i] == was) at_ = int(i);
 }
 
 int ShelfView::artW(const Card& c) const { return c.shape == Card::Shape::Wide ? artH_ * 16 / 9 : artH_; }
@@ -47,6 +62,7 @@ void ShelfView::layout(Env& e, float w, float h) {
   w_ = w, h_ = h;
   // a shelf: its title (15 bold), its covers 92 units tall, two lines under each (12 and 10)
   artH_ = e.dp(92), gap_ = e.dp(10), pad_ = e.dp(10), titleH_ = e.dp(26), textH_ = e.dp(36), bannerH_ = e.dp(48);
+  if (compact) artH_ = e.dp(40), gap_ = e.dp(6), titleH_ = e.dp(25), textH_ = 0;
   top_.assign(shelves_.size(), 0.f);
   height_.assign(shelves_.size(), 0.f);
   x_.assign(shelves_.size(), {});
@@ -58,7 +74,7 @@ void ShelfView::layout(Env& e, float w, float h) {
       height_[s] = float(bannerH_);
       x_[s] = {float(pad_)};
     } else {
-      height_[s] = float((sh.title.empty() ? e.dp(4) : titleH_) + artH_ + textH_ + e.dp(6));
+      height_[s] = float((sh.title.empty() ? e.dp(4) : titleH_) + artH_ + textH_ + e.dp(compact ? 10 : 6));
       float x = float(pad_);
       for (const Card& c : sh.cards) {
         x_[s].push_back(x);
@@ -84,6 +100,9 @@ void ShelfView::place(bool snap) {
   float cardX, cardW, cardTop, cardH;
   if (sh.banner) {
     cardX = float(pad_ / 2), cardW = w_ - float(pad_), cardTop = top_[size_t(s)] + float(fpad), cardH = float(bannerH_ - 2 * fpad);
+    slideTo_[size_t(s)] = 0;
+  } else if (compact) {  // the whole shelf
+    cardX = float(pad_ / 2), cardW = w_ - float(pad_), cardTop = top_[size_t(s)] + float(fpad), cardH = height_[size_t(s)] - float(2 * fpad);
     slideTo_[size_t(s)] = 0;
   } else {
     // sideways: the card whole, the next one peeking in from the right while there is one
@@ -119,7 +138,7 @@ void ShelfView::move(int by) {
   if (to == at_) return;
   at_ = to;
   place(false);
-  if (const Card* c = selected()) restingOn(c->ahead);
+  if (const Card* c = selected(); c && !compact) restingOn(c->ahead);
   if (onNearEnd && order_[size_t(at_)].first >= int(shelves_.size()) - 2) onNearEnd();
 }
 
@@ -136,6 +155,14 @@ bool ShelfView::up(int steps) {
 }
 
 bool ShelfView::select() {
+  if (compact && !order_.empty()) {
+    const Shelf& sh = shelves_[size_t(order_[size_t(at_)].first)];
+    if (!sh.banner && sh.onOpen) {
+      auto f = sh.onOpen;
+      f();
+      return true;
+    }
+  }
   const Card* c = selected();
   if (!c || !c->onSelect) return false;
   auto f = c->onSelect;  // the card may go with what it opens
@@ -144,6 +171,7 @@ bool ShelfView::select() {
 }
 
 bool ShelfView::longSelect() {
+  if (compact && !order_.empty() && !shelves_[size_t(order_[size_t(at_)].first)].banner) return false;
   const Card* c = selected();
   if (!c || !c->onLongSelect) return false;
   auto f = c->onLongSelect;
@@ -158,7 +186,7 @@ bool ShelfView::step(float dt) {
   // the focus card follows its card as the shelf slides under it (its target moves with the slide)
   if (!order_.empty()) {
     auto [s, c] = order_[size_t(at_)];
-    if (!shelves_[size_t(s)].banner) {
+    if (!shelves_[size_t(s)].banner && !compact) {
       int fpad = std::max(1, artH_ / 23);
       fxTo_ = x_[size_t(s)][size_t(c)] - slideTo_[size_t(s)] - float(fpad);
     }
@@ -180,7 +208,7 @@ void ShelfView::draw(Env& e, float x, float y) {
   // the focus card, under the chosen one
   if (active) {
     const Shelf& sh = shelves_[size_t(selS)];
-    float fh = sh.banner ? float(bannerH_ - 2 * fpad) : float(artH_ + textH_);
+    float fh = sh.banner ? float(bannerH_ - 2 * fpad) : compact ? height_[size_t(selS)] - float(2 * fpad) : float(artH_ + textH_);
     c.layer(1);
     c.shape({x + fx_.x, y + fy_.x - scroll, fw_.x, fh}, e.dpf(7), p.focus);
   }
@@ -209,6 +237,31 @@ void ShelfView::draw(Env& e, float x, float y) {
       continue;
     }
     float rowTop = top;
+    if (compact) {  // the title (and how many, and a chevron), the covers a preview under it
+      float sel = active && int(s) == selS ? 1.f : 0.f;
+      float inner = float(pad_) + e.dp(4);
+      c.layer(4);
+      Label n = label(e, std::to_string(sh.cards.size()) + "  \xe2\x80\xba", 12, false);
+      Label l = label(e, sh.title, 14, true, w_ - 2 * inner - n.w - e.dp(8));
+      float ty = top + float(fpad) + e.dp(5);
+      drawLabel(e, l, x + inner, ty, mix(p.white, p.focusText, sel));
+      drawLabel(e, n, x + w_ - inner - n.w, ty + float(l.h - n.h) / 2, mix(p.darkMuted, p.focusMuted, sel));
+      float cx = x + inner, cy = top + float(titleH_) + float(fpad);
+      for (const Card& card : sh.cards) {
+        int cw = artW(card);
+        if (cx + float(cw) > x + w_ - inner) break;
+        Rect ar{cx, cy, float(cw), float(artH_)};
+        float radius = card.shape == Card::Shape::Round ? float(artH_) / 2 : e.dpf(3);
+        c.layer(2);
+        float a = 1;
+        const Texture* tex = card.thumb.empty() ? nullptr : e.covers.get(card.thumb, cw, artH_, 0, e.now, &a);
+        if (!tex || a < 1) c.shape(ar, radius, sel > 0.5f ? withAlpha(p.focusMuted, 0.25f) : p.raised);
+        c.layer(3);
+        if (tex) c.image(*tex, ar, {0, 0, 1, 1}, radius, withAlpha(0xffffffff, a));
+        cx += float(cw + gap_);
+      }
+      continue;
+    }
     if (!sh.title.empty()) {
       c.layer(3);
       Label l = label(e, sh.title, 15, true, w_ - float(2 * pad_));

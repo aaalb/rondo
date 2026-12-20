@@ -14,6 +14,7 @@
 #include "artist_pictures.h"
 #include "shuffle_skip.h"
 #include "app.h"
+#include "for_you.h"
 #include "screens.h"
 #include "video_places.h"
 
@@ -827,10 +828,15 @@ void playStatsTick() {
     serial = s.trackSerial;
     path = s.path;
   }
-  if (counted == serial || !s.playing || s.video || path.empty() || isStream(path)) return;
+  if (counted == serial || !s.playing || s.video || path.empty()) return;
   int64_t need = s.durationMs > 0 ? std::min<int64_t>(s.durationMs / 2, 240000) : 240000;
   if (s.positionMs < need) return;
   counted = serial;
+  // a streamed song: YouTube Music Home's Recently played (for_you.h)
+  if (isStream(path)) {
+    if (const Item* it = streamItem(path)) noteStreamPlayed(*it);
+    return;
+  }
   g_library.notePlayed(path);
 }
 

@@ -553,6 +553,8 @@
     "music.listOnCard": "{done} of {songs} on the card",
     "music.listPaused": "Paused · {done} of {songs}",
     "music.lookingUp": "Looking it up…",
+    "music.moreFrom": "More from {artist}",
+    "music.newFromArtists": "New from your artists",
     "music.noAlbumPage": "YouTube Music has it on no album",
     "music.noArtistPage": "YouTube Music has no page for its artist",
     "music.nothingFound": "Nothing found for “{query}”",
@@ -570,6 +572,8 @@
       "other": "{done} of {count} songs on the card"
     },
     "music.podcasts": "Podcasts",
+    "music.radioFrom": "Radio from {song}",
+    "music.recentlyPlayed": "Recently played",
     "music.resumeDownloads": "Resume downloads",
     "music.resumeDownloadsHint": "Each goes on where it stopped",
     "music.resumeIt": "Resume it",

@@ -4,6 +4,8 @@
 // sits on the white focus card (the lists' MUSIC style), its shelf slides to keep it in view (with the
 // next one peeking) and the page glides to keep its shelf whole. A banner is a shelf of one card the
 // page's width (Downloads, a message to try again).
+// Compact (YouTube Music's Home): the wheel moves a shelf at a time, each shelf its title over a row of
+// small covers (a preview), and center opens it (Shelf::onOpen), as a list.
 #pragma once
 #include <functional>
 #include <string>
@@ -26,12 +28,16 @@ struct Shelf {
   std::string title;  // "" none
   std::vector<Card> cards;
   bool banner = false;  // one card, the page's width
+  std::function<void()> onOpen;  // compact: center on the shelf
 };
 
 class ShelfView {
  public:
   void setShelves(std::vector<Shelf> shelves, bool keepSelection = false);
   void appendShelves(std::vector<Shelf> more);
+  // these shelves put in before shelf `at`; the chosen shelf stays chosen
+  void insertShelves(int at, std::vector<Shelf> more);
+  bool compact = false;  // set before the first setShelves()
   void clear() { setShelves({}); }
   bool empty() const { return order_.empty(); }
   const std::vector<Shelf>& shelves() const { return shelves_; }

@@ -1,11 +1,12 @@
 // YouTube Music (MusicScreen.kt in 1.0.x, MusicHome.dc.html): the logo, the pill tabs and the search
 // button, a background tinted by the selected artwork, the mini player. Home is shelves since 3.0.3, as
 // the app's home is: each section a titled row of covers (shelves.h), Downloads above them; Library is
-// a list. The pills are reached by turning the wheel up past the first card or row; there the wheel
-// moves between them and center opens one. Home scrolls forever.
+// a list. Home goes a section a click (center opens one); its first rows lead to the search, Downloads,
+// Library (signed in) and Podcasts, each a page of its own (the pills of before are gone).
 #include <math.h>
 
 #include "../core/api.h"
+#include "for_you.h"
 #include "music_list.h"
 #include "podcasts.h"
 
@@ -14,14 +15,26 @@ namespace {
 
 constexpr Color white = 0xffffffff;
 
+// one of Home's sections, opened: its songs, albums, playlists… as a list
+class SectionScreen : public MusicListScreen {
+ public:
+  SectionScreen(const std::string& title, const std::vector<Item>& items) : MusicListScreen(title) {
+    auto all = std::make_shared<const std::vector<Item>>(items);
+    list_.setRows(musicRows(*all, [all] { return *all; }));
+  }
+  bool waitsForContent() const override { return false; }
+};
+
 class MusicScreen : public TabbedListScreen {
  public:
-  MusicScreen() : TabbedListScreen("YouTube Music") {
+  // tab: Home (0), or the Library or Podcasts it opens as a page of its own (no pills any more: Home's
+  // rows lead to them, and to the search)
+  explicit MusicScreen(int tab = 0) : TabbedListScreen("YouTube Music"), page_(tab) {
     tabs_ = wantedTabs();
-    focusTabsFromTop();
+    shelves_.compact = true;  // a section a click, center opens it
     list_.onNearEnd = [this] { more(); };
     shelves_.onNearEnd = [this] { more(); };
-    load(0);
+    load(tab);
   }
   void draw(Env& e, float w, float h) override {
     now_ = e.now;
@@ -55,9 +68,7 @@ class MusicScreen : public TabbedListScreen {
     if (focused_ < 0 && showingShelves()) {
       switch (a) {
         case Action::Down: return shelves_.down(steps);
-        case Action::Up:
-          if (!shelves_.up(steps)) focused_ = active_, shelves_.active = false;
-          return true;
+        case Action::Up: shelves_.up(steps); return true;
         case Action::Select: return shelves_.select();
         case Action::LongSelect: return shelves_.longSelect();
         default: return TabbedListScreen::onAction(a, steps);
@@ -84,7 +95,13 @@ class MusicScreen : public TabbedListScreen {
   void podcastRows(bool keep) {
     // the same row stays selected when rows came or went above it (Continue listening, Episodes up next)
     std::string was = keep && list_.selectedRow() ? list_.selectedRow()->title : "";
-    list_.setRows(podcastsTabRows(g_prefs.accountMusic, podStatus_, podBody_, podProblem_, [this] { load(active_); }), keep);
+    // the search first (it was the round button's)
+    Row find;
+    find.title = tr("podcasts.searchTitle"), find.tile = &tiles::search, find.chevron = true;
+    find.onSelect = [] { g_app->push(makePodcastSearch()); };
+    std::vector<Row> all{find};
+    for (Row& r : podcastsTabRows(g_prefs.accountMusic, podStatus_, podBody_, podProblem_, [this] { load(active_); })) all.push_back(std::move(r));
+    list_.setRows(std::move(all), keep);
     if (was.empty()) return;
     const std::vector<Row>& rows = list_.rows();
     for (size_t i = 0; i < rows.size(); i++)
@@ -94,14 +111,45 @@ class MusicScreen : public TabbedListScreen {
   void onShow() override {
     if (podcastsTab(active_) && podLoaded_) podcastRows(true);
     const std::vector<Shelf>& all = shelves_.shelves();
-    if (all.empty() || !all[0].banner || all[0].cards.empty() || all[0].cards[0].tile != &tiles::downloads) return;
-    Shelf now = downloadsShelf();
-    if (now.cards[0].subtitle == all[0].cards[0].subtitle) return;
-    std::vector<Shelf> copy = all;
-    copy[0] = now;
-    shelves_.setShelves(std::move(copy), true);
+    for (size_t i = 0; i < all.size(); i++) {
+      if (!all[i].banner || all[i].cards.empty() || all[i].cards[0].tile != &tiles::downloads) continue;
+      Shelf now = downloadsShelf();
+      if (now.cards[0].subtitle == all[i].cards[0].subtitle) return;
+      std::vector<Shelf> copy = all;
+      copy[i] = now;
+      shelves_.setShelves(std::move(copy), true);
+      return;
+    }
   }
   bool showingShelves() const { return active_ == 0 && !shelves_.empty(); }
+  // Home's first row: the search (the round button above does it too, a turn further)
+  static Shelf searchShelf() {
+    Shelf s;
+    s.banner = true;
+    Card c;
+    c.title = tr("music.searchMusic"), c.tile = &tiles::search;
+    c.onSelect = [] { g_app->push(makeMusicSearch()); };
+    s.cards.push_back(std::move(c));
+    return s;
+  }
+  // a row leading to Library or Podcasts, a page of their own
+  Shelf pageShelf(const std::string& name, const Tile* tile) {
+    Shelf s;
+    s.banner = true;
+    Card c;
+    c.title = name, c.tile = tile;
+    int tab = int(std::find(tabs_.begin(), tabs_.end(), name) - tabs_.begin());
+    c.onSelect = [tab] { g_app->push(std::unique_ptr<Screen>(new MusicScreen(tab))); };
+    s.cards.push_back(std::move(c));
+    return s;
+  }
+  // Home's rows before the sections: Search, Downloads, Library (signed in), Podcasts
+  std::vector<Shelf> topShelves() {
+    std::vector<Shelf> out{searchShelf(), downloadsShelf()};
+    if (g_prefs.accountMusic) out.push_back(pageShelf(tr("common.library"), &tiles::playlists));
+    out.push_back(pageShelf(tr("music.podcasts"), &tiles::podcasts));
+    return out;
+  }
   static Shelf downloadsShelf() {
     Row r = musicDownloadsRow();
     Shelf s;
@@ -121,37 +169,42 @@ class MusicScreen : public TabbedListScreen {
       Shelf sh;
       sh.title = s.title;
       sh.cards = musicCards(s.items, [section] { return *section; });
+      std::string title = s.title;
+      sh.onOpen = [title, section] { g_app->push(std::unique_ptr<Screen>(new SectionScreen(title, *section))); };
       out.push_back(std::move(sh));
     }
     return out;
   }
-  // the header: the logo, "Music", a pill per tab, the search button, the battery. Three pills (Home,
-  // Library, Podcasts) leave no room for the word and the clock: the logo and the battery alone, as
-  // YouTube's header with its three
+  // the header: the logo, "Music" (or the page's name), the status icons. No pills: Home's rows lead
+  // to Library, Podcasts and the search
   void header(Env& e, float w, float h) {
     int H = e.dp(31);
     float x = float(e.dp(10));
     e.c.layer(4);
     int logo = e.dp(18);
     e.icons.musicLogo(e.c, {x, float((H - logo) / 2), float(logo), float(logo)});
-    bool three = tabs_.size() >= 3;
-    if (three) {
-      x += logo + e.dp(9);
-    } else {
-      x += logo + e.dp(6);
-      Label name = label(e, "Music", 15, true);
-      drawLabel(e, name, x, float((H - name.h) / 2), white);
-      x += name.w + e.dp(10);
-    }
-    float pillsEnd = drawPills(e, x, H, h);
-    if (three) batteryIcon(e, w - e.dp(10), H, e.p.darkMuted);
-    // battery only: the pills leave no room for Wi-Fi (the date goes too when they leave none for it)
-    else statusIconsFit(e, pillsEnd + e.dp(10), w - e.dp(10), H, e.p.darkMuted, false);
+    x += logo + e.dp(6);
+    Label name = label(e, page_ == 0 ? std::string("Music") : tabs_[size_t(std::min<int>(page_, int(tabs_.size()) - 1))], 15, true);
+    drawLabel(e, name, x, float((H - name.h) / 2), white);
+    x += name.w + e.dp(10);
+    statusIconsFit(e, x, w - e.dp(10), H, e.p.darkMuted, false);
+    (void)h;
   }
   void load(int tab) override {
     active_ = tab;
     requests_.cancelAll();
+    forYouRequests_.cancelAll();
     items_.clear();
+    // the sections from what's played here (for_you.h), after the rows on top: signed out only (signed
+    // in, YouTube Music's own Home is the account's)
+    if (tab == 0 && !g_prefs.accountMusic) {
+      homeShown_ = false, forYou_.clear();
+      forYouSections(forYouRequests_, [this](std::vector<Section> sections) {
+        std::vector<Shelf> mine = sectionShelves(sections);
+        if (homeShown_) shelves_.insertShelves(int(topShelves().size()), std::move(mine));
+        else forYou_ = std::move(mine);
+      });
+    }
     next_.clear();
     loading_ = false;
     list_.setMessage(tr("common.loading"));
@@ -182,15 +235,24 @@ class MusicScreen : public TabbedListScreen {
         c.title = problem, c.subtitle = tr("music.centerTriesAgain"), c.tile = &tiles::rescan;
         c.onSelect = [this] { load(0); };
         msg.cards.push_back(std::move(c));
-        shelves_.setShelves({downloadsShelf(), msg});
+        std::vector<Shelf> shelves = topShelves();
+        for (Shelf& m : forYou_) shelves.push_back(std::move(m));
+        forYou_.clear();
+        shelves.push_back(std::move(msg));
+        shelves_.setShelves(std::move(shelves));
+        homeShown_ = true;
         return;
       }
       if (tab == 0) {
         SectionsPage page;
         parseSections(body, page);
-        std::vector<Shelf> shelves{downloadsShelf()};
+        // Search, Downloads, yours (when they're in already), then YouTube Music's own
+        std::vector<Shelf> shelves = topShelves();
+        for (Shelf& m : forYou_) shelves.push_back(std::move(m));
+        forYou_.clear();
         for (Shelf& s : sectionShelves(page.sections)) shelves.push_back(std::move(s));
         shelves_.setShelves(std::move(shelves));
+        homeShown_ = true;
         list_.setMessage("");
         next_ = page.next;
       } else {
@@ -236,7 +298,10 @@ class MusicScreen : public TabbedListScreen {
   ShelfView shelves_;              // Home
   std::string next_;
   bool loading_ = false;
-  Requests requests_;
+  int page_ = 0;  // the tab this screen shows (Home: 0)
+  std::vector<Shelf> forYou_;  // Home's own sections, come before YouTube Music's
+  bool homeShown_ = false;
+  Requests requests_, forYouRequests_;
 };
 
 }  // namespace
