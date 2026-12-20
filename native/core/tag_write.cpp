@@ -194,7 +194,15 @@ void applyVorbis(std::vector<std::string>& fields, const TagChanges& c, bool com
   } else {
     set({"ARTIST"}, c.artist);
   }
-  set({"ALBUMARTIST", "ALBUM ARTIST"}, c.albumArtist);
+  if (c.albumArtists.size() > 1) {
+    std::vector<std::string> kept;
+    for (const std::string& f : fields)
+      if (!fieldIs(f, "ALBUMARTIST") && !fieldIs(f, "ALBUM ARTIST")) kept.push_back(f);
+    for (const std::string& a : c.albumArtists) kept.push_back("ALBUMARTIST=" + a);
+    fields = kept;
+  } else {
+    set({"ALBUMARTIST", "ALBUM ARTIST"}, c.albumArtist);
+  }
   set({"ALBUM"}, c.album);
   set({"GENRE"}, c.genre);
   set({"DATE", "YEAR"}, c.year ? std::to_string(c.year) : "");
@@ -371,25 +379,27 @@ std::string id3(const std::string& path, int fd, const TagChanges& c) {
     frames.push_back({id, frame(id, body)});
   };
   text("TIT2", {}, c.title);
-  if (c.artists.size() > 1) {  // several values, a NUL between: UTF-8 in 2.4; Latin-1 or UTF-16 (a BOM each) in 2.3
-    drop({"TPE1"});
+  // several values, a NUL between: UTF-8 in 2.4; Latin-1 or UTF-16 (a BOM each) in 2.3
+  auto several = [&](const char* id, const std::vector<std::string>& values) {
+    drop({id});
     bool all = true;
-    for (const std::string& a : c.artists) all = all && ascii(a);
+    for (const std::string& a : values) all = all && ascii(a);
     Bytes body;
     body.push_back(version == 4 ? 3 : all ? 0 : 1);
-    for (size_t i = 0; i < c.artists.size(); i++) {
+    for (size_t i = 0; i < values.size(); i++) {
       if (i) {
         body.push_back(0);
         if (version != 4 && !all) body.push_back(0);
       }
-      if (version == 4 || all) append(body, c.artists[i]);
-      else append(body, utf16(c.artists[i]));
+      if (version == 4 || all) append(body, values[i]);
+      else append(body, utf16(values[i]));
     }
-    frames.push_back({"TPE1", frame("TPE1", body)});
-  } else {
-    text("TPE1", {}, c.artist);
-  }
-  text("TPE2", {}, c.albumArtist);
+    frames.push_back({id, frame(id, body)});
+  };
+  if (c.artists.size() > 1) several("TPE1", c.artists);
+  else text("TPE1", {}, c.artist);
+  if (c.albumArtists.size() > 1) several("TPE2", c.albumArtists);
+  else text("TPE2", {}, c.albumArtist);
   text("TALB", {}, c.album);
   text("TCON", {}, c.genre);
   if (c.year) text(version == 4 ? "TDRC" : "TYER", {"TDRC", "TYER"}, std::to_string(c.year));

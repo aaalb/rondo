@@ -8,7 +8,7 @@ import { onPairAgain, setPlayer, status, type Player } from '../../lib/state';
 import { toast } from '../../ui/toast';
 
 export type Song = {
-  path: string; title: string; artist?: string; album?: string; albumArtist?: string; genre?: string; year?: number; disc?: number; track?: number;
+  path: string; title: string; artist?: string; album?: string; albumArtist?: string; albumArtists?: string[]; genre?: string; year?: number; disc?: number; track?: number;
   durationSec?: number; size?: number; art?: boolean; modified?: number; plays?: number; lastPlayed?: number; rating?: number;
   video?: boolean; key?: string;
 };

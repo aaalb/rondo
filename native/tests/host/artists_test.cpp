@@ -145,6 +145,24 @@ int main() {
       writeTags(p, one);
       r = readTags(p.c_str());
       check(r.artists.empty() && r.artist == "Kanye West", std::string(k.name) + ": back to one artist: " + r.artist);
+      // the album's artists one by one (Watch The Throne): ALBUMARTIST fields, TPE2's values; MP4's aART together
+      TagChanges album;
+      album.albumArtists = {"JAY-Z", "Kanye West"};
+      album.albumArtist = "JAY-Z, Kanye West";
+      check(writeTags(p, album).empty(), std::string(k.name) + ": album artists saved");
+      r = readTags(p.c_str());
+      if (mp4)
+        check(r.albumArtists.empty() && r.albumArtist == "JAY-Z, Kanye West", std::string(k.name) + ": one aART: " + r.albumArtist);
+      else
+        check(join(r.albumArtists) == "JAY-Z|Kanye West" && r.albumArtist == "JAY-Z, Kanye West",
+              std::string(k.name) + ": each album artist read back: " + join(r.albumArtists));
+      check(r.artist == "Kanye West", std::string(k.name) + ": the artist kept: " + r.artist);
+      check(run("ffmpeg -v error -xerror -i '" + p + "' -f null -"), std::string(k.name) + ": still plays with them");
+      TagChanges oneAlbum;
+      oneAlbum.albumArtist = "JAY-Z & Kanye West";
+      writeTags(p, oneAlbum);
+      r = readTags(p.c_str());
+      check(r.albumArtists.empty() && r.albumArtist == "JAY-Z & Kanye West", std::string(k.name) + ": back to one album artist: " + r.albumArtist);
     }
   } else {
     printf("(no ffmpeg: the written files skipped)\n");

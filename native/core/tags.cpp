@@ -35,7 +35,7 @@ std::string trim(std::string s) {
 
 // The artists the tags name one by one: with two or more, each kept (once, case ignored) and artist
 // shows them all; with one, artist is that one, as before
-void setArtists(Tags& t, const std::vector<std::string>& values) {
+void setSeveral(std::string& one, std::vector<std::string>& several, const std::vector<std::string>& values) {
   std::vector<std::string> kept;
   for (const std::string& v : values) {
     bool have = v.empty();
@@ -43,14 +43,17 @@ void setArtists(Tags& t, const std::vector<std::string>& values) {
     if (!have) kept.push_back(v);
   }
   if (kept.size() < 2) {
-    if (kept.size() == 1) t.artist = kept[0];
-    t.artists.clear();
+    if (kept.size() == 1) one = kept[0];
+    several.clear();
     return;
   }
-  t.artists = kept;
-  t.artist.clear();
-  for (const std::string& a : kept) t.artist += (t.artist.empty() ? "" : ", ") + a;
+  several = kept;
+  one.clear();
+  for (const std::string& a : kept) one += (one.empty() ? "" : ", ") + a;
 }
+void setArtists(Tags& t, const std::vector<std::string>& values) { setSeveral(t.artist, t.artists, values); }
+// the album's artists, as the song's
+void setAlbumArtists(Tags& t, const std::vector<std::string>& values) { setSeveral(t.albumArtist, t.albumArtists, values); }
 
 int trackNumber(const std::string& s) { return atoi(s.c_str()); }  // "3/12" -> 3
 // "2019", "2019-05-17", "2019-05-17T00:00:00": the year (0 when it isn't one)
@@ -102,7 +105,7 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& t) {
   if (at + 4 > n) return;
   uint32_t count = le32(p + at);
   at += 4;
-  std::vector<std::string> artists;  // every ARTIST, in order: one per artist when there are several
+  std::vector<std::string> artists, albumArtists;  // every ARTIST (ALBUMARTIST), in order: one per artist when there are several
   for (uint32_t i = 0; i < count && at + 4 <= n; i++) {
     uint32_t len = le32(p + at);
     at += 4;
@@ -116,7 +119,7 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& t) {
     // a repeated field: the last one wins, as in Android's reader (today's Rondo shows that one)
     if (!strcasecmp(key.c_str(), "TITLE")) t.title = v;
     else if (!strcasecmp(key.c_str(), "ARTIST")) t.artist = v, artists.push_back(v);
-    else if (!strcasecmp(key.c_str(), "ALBUMARTIST")) t.albumArtist = v;
+    else if (!strcasecmp(key.c_str(), "ALBUMARTIST") || !strcasecmp(key.c_str(), "ALBUM ARTIST")) t.albumArtist = v, albumArtists.push_back(v);
     else if (!strcasecmp(key.c_str(), "ALBUM")) t.album = v;
     else if (!strcasecmp(key.c_str(), "TRACKNUMBER")) t.track = trackNumber(v);
     else if (!strcasecmp(key.c_str(), "DISCNUMBER")) t.disc = trackNumber(v);
@@ -124,6 +127,7 @@ void vorbisComments(const uint8_t* p, size_t n, Tags& t) {
     else if (!strcasecmp(key.c_str(), "DATE") || (!strcasecmp(key.c_str(), "YEAR") && !t.year)) t.year = yearOf(v);
   }
   setArtists(t, artists);
+  setAlbumArtists(t, albumArtists);
 }
 
 bool flac(int fd, uint64_t at, Tags& t) {
@@ -275,7 +279,7 @@ bool id3(int fd, Tags& t, uint64_t* audioStart) {
     const uint8_t* f = &tag[p + 10];
     if (id == "TIT2") t.title = id3Text(f, len);
     else if (id == "TPE1") setArtists(t, id3Values(f, len));
-    else if (id == "TPE2") t.albumArtist = id3Text(f, len);
+    else if (id == "TPE2") setAlbumArtists(t, id3Values(f, len));
     else if (id == "TALB") t.album = id3Text(f, len);
     else if (id == "TRCK") t.track = trackNumber(id3Text(f, len));
     else if (id == "TPOS") t.disc = trackNumber(id3Text(f, len));

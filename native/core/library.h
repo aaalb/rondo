@@ -31,6 +31,9 @@ struct Track {
   // under each in Artists; empty when there's one (artist has it)
   std::vector<std::string> artists;
   std::string albumArtist, genre;  // "" not tagged
+  // the album's artists one by one when its tags name several separately (Tags::albumArtists): the
+  // album is under each in Album artists; empty when there's one (albumArtist has it)
+  std::vector<std::string> albumArtists;
   int track = 0;
   int disc = 0, year = 0;  // 0: not tagged
   int durationSec = -1;  // -1: unknown

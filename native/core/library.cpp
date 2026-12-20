@@ -137,7 +137,7 @@ void applyTags(Track& t, const Tags& g) {
   if (!g.artist.empty()) t.artist = g.artist, t.artists = g.artists;
   else if (!g.albumArtist.empty()) t.artist = g.albumArtist;
   if (!g.album.empty()) t.album = g.album;
-  t.albumArtist = g.albumArtist, t.genre = g.genre;
+  t.albumArtist = g.albumArtist, t.albumArtists = g.albumArtists, t.genre = g.genre;
   t.track = g.track, t.disc = g.disc, t.year = g.year;
   if (g.durationSec >= 0) t.durationSec = g.durationSec;
   t.tagged = true;
@@ -391,10 +391,16 @@ bool Library::open(const char* path) {
     sqlite3_exec(db_, "BEGIN; UPDATE tracks SET tagged = 0 WHERE video = 0; PRAGMA user_version = 4; COMMIT;", nullptr,
                  nullptr, nullptr);
   }
+  // version 5: each album artist of an album whose tags name several separately; tags read again
+  if (version < 5) {
+    sqlite3_exec(db_, "ALTER TABLE tracks ADD COLUMN album_artists TEXT", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "BEGIN; UPDATE tracks SET tagged = 0 WHERE video = 0; PRAGMA user_version = 5; COMMIT;", nullptr,
+                 nullptr, nullptr);
+  }
   sqlite3_stmt* st = nullptr;
   sqlite3_prepare_v2(db_,
                      "SELECT path, size, modified, video, title, artist, album, track, duration, tagged, album_artist, genre,"
-                     " disc, year, artists FROM tracks",
+                     " disc, year, artists, album_artists FROM tracks",
                      -1, &st, nullptr);
   auto text = [&](int i) {
     const unsigned char* s = sqlite3_column_text(st, i);
@@ -413,6 +419,7 @@ bool Library::open(const char* path) {
     t.albumArtist = text(10), t.genre = text(11);
     t.disc = sqlite3_column_int(st, 12), t.year = sqlite3_column_int(st, 13);
     t.artists = splitStored(text(14));
+    t.albumArtists = splitStored(text(15));
     t.dirty = false;
     setKey(t);
     tracks_.push_back(std::move(t));
@@ -609,7 +616,7 @@ bool writeRows(sqlite3* db_, const std::vector<Track>& rows, const std::vector<s
   sqlite3_stmt* put = nullptr;
   sqlite3_prepare_v2(db_,
                      "INSERT OR REPLACE INTO tracks (path, size, modified, video, title, artist, album, track, duration,"
-                     " tagged, album_artist, genre, disc, year, artists) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     " tagged, album_artist, genre, disc, year, artists, album_artists) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      -1, &put, nullptr);
   for (const Track& t : rows) {
     sqlite3_bind_text(put, 1, t.path.c_str(), -1, SQLITE_STATIC);
@@ -629,6 +636,8 @@ bool writeRows(sqlite3* db_, const std::vector<Track>& rows, const std::vector<s
     sqlite3_bind_int(put, 14, t.year);
     std::string artists = joinStored(t.artists);
     sqlite3_bind_text(put, 15, artists.c_str(), -1, SQLITE_TRANSIENT);
+    std::string albumArtists = joinStored(t.albumArtists);
+    sqlite3_bind_text(put, 16, albumArtists.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_step(put);
     sqlite3_reset(put);
   }
@@ -845,7 +854,11 @@ std::vector<Library::Group> group(const std::deque<Track>& tracks, By by) {
     std::string name = album ? t.album : by == By::Genre ? t.genre : (artist.empty() ? "Unknown artist" : artist);
     // Artists: a song whose tags name several artists one by one is under each of them
     std::vector<std::string> one{name};
-    const std::vector<std::string>& names = by == By::Artist && t.artists.size() > 1 ? t.artists : one;
+    const std::vector<std::string>* several = by == By::Artist && t.artists.size() > 1 ? &t.artists : nullptr;
+    // Album artists: an album whose tags name its artists one by one (Watch The Throne: JAY-Z, Kanye
+    // West) is under each of them, as Spotify lists it; one name ("JAY-Z & Kanye West") stays one
+    if (by == By::AlbumArtist && t.albumArtists.size() > 1) several = &t.albumArtists;
+    const std::vector<std::string>& names = several ? *several : one;
     for (const std::string& n : names) {
       // an album is its name and its album artist: "Greatest Hits" by two artists are two albums
       std::string k = lower(n) + (album && !t.albumArtist.empty() ? "\x1f" + lower(t.albumArtist) : "");

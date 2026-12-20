@@ -1626,6 +1626,11 @@ std::string librarySongJson(const Track& t) {
               {"disc", num(int64_t(t.disc))},
               {"year", num(int64_t(t.year))},
               {"albumArtist", str(t.albumArtist)},
+              {"albumArtists", [&] {  // several tagged one by one: each (Edit album shows a line each)
+                 std::vector<std::string> a;
+                 for (const std::string& n : t.albumArtists) a.push_back(str(n));
+                 return arr(a);
+               }()},
               {"genre", str(t.genre)},
               {"plays", num(int64_t(t.plays))},
               {"lastPlayed", num(t.lastPlayed)},
@@ -2403,10 +2408,14 @@ Response Server::api(Request& r, const std::string& path) {
     std::vector<std::string> artists;
     for (const std::string& a : t.artists.empty() && !t.artist.empty() ? std::vector<std::string>{t.artist} : t.artists)
       artists.push_back(str(a));
+    std::vector<std::string> albumArtists;  // one by one (several tagged separately), else the one
+    for (const std::string& a : t.albumArtists.empty() && !t.albumArtist.empty() ? std::vector<std::string>{t.albumArtist} : t.albumArtists)
+      albumArtists.push_back(str(a));
     return json(obj({{"title", str(t.title)},
                      {"artists", arr(artists)},
                      {"album", str(t.album)},
                      {"albumArtist", str(t.albumArtist)},
+                     {"albumArtists", arr(albumArtists)},
                      {"genre", str(t.genre)},
                      {"year", num(int64_t(t.year))},
                      {"track", num(int64_t(t.track))},
@@ -2431,6 +2440,15 @@ Response Server::api(Request& r, const std::string& path) {
       if (!trim(a).empty()) ch.artists.push_back(trim(a));
     for (size_t i = 0; i < ch.artists.size(); i++) ch.artist += (i ? ", " : "") + ch.artists[i];
     if (ch.artists.size() < 2) ch.artists.clear();  // one: just ARTIST / TPE1
+    // the album's artists one by one (a line each on the dashboard): several, an ALBUMARTIST field each
+    std::vector<std::string> albumArtists = b->strings("albumArtists", ok);
+    if (ok) {
+      std::string all;
+      for (const std::string& a : albumArtists)
+        if (!trim(a).empty()) ch.albumArtists.push_back(trim(a)), all += (all.empty() ? "" : ", ") + trim(a);
+      if (!all.empty()) ch.albumArtist = all;
+      if (ch.albumArtists.size() < 2) ch.albumArtists.clear();
+    }
     int64_t n;
     if (b->integer("year", n) && n > 0 && n < 10000) ch.year = int(n);
     if (b->integer("track", n) && n > 0 && n < 1000) ch.track = int(n);

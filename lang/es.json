@@ -2132,6 +2132,7 @@
     "library.dropCard": "Suelta para copiar a la tarjeta de tu Rondo",
     "library.dropHint": "Arrastra aquí archivos de música o video, o {pick}. FLAC, MP3, M4A, AAC, OGG, Opus, WAV, MP4, MKV, WebM y letras .lrc.",
     "library.dropPick": "elige archivos",
+    "library.edit.albumArtistsHint": "Uno por línea: el álbum aparece bajo cada uno en Artistas del álbum",
     "library.edit.albumButton": "Editar álbum",
     "library.edit.albumHint": "Se guarda en cada una de sus canciones. Un campo vacío conserva lo que tienen",
     "library.edit.albumSaved": "Álbum {name} guardado",

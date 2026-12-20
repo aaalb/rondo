@@ -15,11 +15,13 @@ import { toast } from '../../ui/toast';
 import { updateSong, type Song } from './state';
 
 type Tags = {
-  title: string; artists: string[]; album: string; albumArtist: string; genre: string;
+  title: string; artists: string[]; album: string; albumArtist: string; albumArtists: string[]; genre: string;
   year: number; track: number; disc: number; canWrite: boolean;
 };
 
-type Field = 'title' | 'album' | 'albumArtist' | 'genre' | 'year' | 'track' | 'disc';
+type Field = 'title' | 'album' | 'genre' | 'year' | 'track' | 'disc';
+// a box of names, one a line (the artists, the album's artists): the lines, blank ones left out
+const lines = (v: string) => v.split('\n').map((a) => a.trim()).filter(Boolean);
 
 const putTags = (body: Record<string, unknown>) => api<Song>('PUT', '/api/library/tags', body, { timeout: 60000 });
 const putCover = (path: string, picture: Blob) => api<Song>('PUT', `/api/library/cover?path=${encodeURIComponent(path)}`, picture, { timeout: 60000 });
@@ -59,8 +61,9 @@ export function editTagsSheet(it: Song, back: () => void) {
   const name = it.title || fileName(it.path);
   const [tags, setTags] = createSignal<Tags | null>(null);
   const [loadErr, setLoadErr] = createSignal('');
-  const [vals, setVals] = createSignal<Record<Field, string>>({ title: '', album: '', albumArtist: '', genre: '', year: '', track: '', disc: '' });
+  const [vals, setVals] = createSignal<Record<Field, string>>({ title: '', album: '', genre: '', year: '', track: '', disc: '' });
   const [artists, setArtists] = createSignal('');
+  const [albumArtists, setAlbumArtists] = createSignal('');
   const [err, setErr] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   let cover!: ReturnType<typeof useCover>;
@@ -68,8 +71,9 @@ export function editTagsSheet(it: Song, back: () => void) {
   get<Tags>(`/api/library/tags?path=${encodeURIComponent(it.path)}`).then((tg) => {
     setTags(tg);
     const n = (v: number) => (v > 0 ? String(v) : '');
-    setVals({ title: tg.title, album: tg.album, albumArtist: tg.albumArtist, genre: tg.genre, year: n(tg.year), track: n(tg.track), disc: n(tg.disc) });
+    setVals({ title: tg.title, album: tg.album, genre: tg.genre, year: n(tg.year), track: n(tg.track), disc: n(tg.disc) });
     setArtists(tg.artists.join('\n'));
+    setAlbumArtists((tg.albumArtists ?? (tg.albumArtist ? [tg.albumArtist] : [])).join('\n'));
   }).catch((e) => { if (!isPairing(e)) setLoadErr(reason(e)); });
 
   const set = (f: Field, v: string) => { setVals({ ...vals(), [f]: v }); setErr(''); };
@@ -80,8 +84,8 @@ export function editTagsSheet(it: Song, back: () => void) {
     const v = vals();
     try {
       let song = await putTags({
-        path: it.path, title: v.title, album: v.album, albumArtist: v.albumArtist, genre: v.genre,
-        artists: artists().split('\n').map((a) => a.trim()).filter(Boolean),
+        path: it.path, title: v.title, album: v.album, genre: v.genre,
+        artists: lines(artists()), albumArtists: lines(albumArtists()),
         year: num('year'), track: num('track'), disc: num('disc'),
       });
       const picture = cover.picture();
@@ -136,7 +140,12 @@ export function editTagsSheet(it: Song, back: () => void) {
                 <p class="field-hint">{t('library.edit.artistsHint')}</p>
               </div>
               {text('album', t('library.sort.album'), 'etAlbum')}
-              {text('albumArtist', t('library.sort.albumArtist'), 'etAlbumArtist')}
+              <div class="edit-field">
+                <label class="field-label" for="etAlbumArtists">{t('library.sort.albumArtist')}</label>
+                <textarea id="etAlbumArtists" rows={Math.max(1, albumArtists().split('\n').length)} value={albumArtists()} autocomplete="off"
+                  onInput={(e) => { setAlbumArtists(e.currentTarget.value); setErr(''); }} />
+                <p class="field-hint">{t('library.edit.albumArtistsHint')}</p>
+              </div>
               {text('genre', t('library.sort.genre'), 'etGenre')}
               <div class="edit-nums">
                 {number('year', t('library.sort.year'), 'etYear', 9999)}
@@ -161,7 +170,8 @@ export type AlbumToEdit = { name: string; artist?: string; year: number; songs: 
 
 // Edit album: its cover, album artist and year, saved into every one of its songs
 export function editAlbumSheet(a: AlbumToEdit) {
-  const [artist, setArtist] = createSignal(a.artist || '');
+  const first = a.songs.find((s) => s.albumArtists?.length) ?? a.songs[0];
+  const [artist, setArtist] = createSignal((first?.albumArtists?.length ? first.albumArtists : a.artist ? [a.artist] : []).join('\n'));
   const [year, setYear] = createSignal(a.year ? String(a.year) : '');
   const [err, setErr] = createSignal('');
   const [done, setDone] = createSignal<number | null>(null);  // songs saved so far, while saving
@@ -169,16 +179,18 @@ export function editAlbumSheet(a: AlbumToEdit) {
   let cover!: ReturnType<typeof useCover>;
 
   const save = async (close: () => void) => {
-    const who = artist().trim(), y = parseInt(year(), 10) > 0 ? parseInt(year(), 10) : 0;
+    const names = lines(artist()), who = names.join(', '), y = parseInt(year(), 10) > 0 ? parseInt(year(), 10) : 0;
     const picture = cover.picture();
-    const tagsChange = (s: Song) => (!!who && who !== (s.albumArtist || '')) || (!!y && y !== (s.year || 0));
+    // the names, and whether they're one by one: "JAY-Z, Kanye West" on one line and on two differ
+    const sameArtists = (s: Song) => who === (s.albumArtist || '') && (names.length > 1 ? names.join('\n') === (s.albumArtists ?? []).join('\n') : !s.albumArtists?.length);
+    const tagsChange = (s: Song) => (!!who && !sameArtists(s)) || (!!y && y !== (s.year || 0));
     if (!picture && !a.songs.some(tagsChange)) { close(); return; }
     setDone(0);
     let failed = 0, why = '';
     for (const s of a.songs) {
       try {
         let song: Song | null = null;
-        if (tagsChange(s)) song = await putTags({ path: s.path, albumArtist: who, year: y });
+        if (tagsChange(s)) song = await putTags({ path: s.path, ...(names.length ? { albumArtists: names } : {}), year: y });
         if (picture) song = await putCover(s.path, picture);
         if (song) updateSong(song);
       } catch (e) {
@@ -202,7 +214,9 @@ export function editAlbumSheet(a: AlbumToEdit) {
           <CoverPick url={coverSong?.art ? artUrl(a.cover, 240, coverSong.modified) : null} preview={cover.preview()} onChoose={() => void cover.choose()} />
           <div class="edit-field">
             <label class="field-label" for="eaArtist">{t('library.sort.albumArtist')}</label>
-            <input type="text" id="eaArtist" value={artist()} autocomplete="off" onInput={(e) => { setArtist(e.currentTarget.value); setErr(''); }} />
+            <textarea id="eaArtist" rows={Math.max(1, artist().split('\n').length)} value={artist()} autocomplete="off"
+              onInput={(e) => { setArtist(e.currentTarget.value); setErr(''); }} />
+            <p class="field-hint">{t('library.edit.albumArtistsHint')}</p>
           </div>
           <div class="edit-nums">
             <div class="edit-field">

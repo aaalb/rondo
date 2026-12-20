@@ -2121,6 +2121,7 @@
     "library.dropCard": "Drop to copy to your Rondo’s card",
     "library.dropHint": "Drag music or video files here, or {pick}. FLAC, MP3, M4A, AAC, OGG, Opus, WAV, MP4, MKV, WebM and .lrc lyrics.",
     "library.dropPick": "choose files",
+    "library.edit.albumArtistsHint": "One on each line: the album is listed under each of them in Album artists",
     "library.edit.albumButton": "Edit album",
     "library.edit.albumHint": "Saved into each of its songs. An empty field keeps what they have",
     "library.edit.albumSaved": "Saved the album {name}",

@@ -12,6 +12,9 @@ struct Tags {
   // the artists, one each, when the tags name several separately (several ARTIST fields, an ID3v2.4
   // TPE1 with several values); artist then shows them all, ", " between. Empty when there's one.
   std::vector<std::string> artists;
+  // the album's artists, the same way (several ALBUMARTIST fields, an ID3v2.4 TPE2 with several values):
+  // Watch The Throne under JAY-Z and under Kanye West; albumArtist then shows them all
+  std::vector<std::string> albumArtists;
   int track = 0;
   int disc = 0;  // 0: not set
   int year = 0;  // 0: not set
