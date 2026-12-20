@@ -1,5 +1,6 @@
 // Albums: Cover Flow (Library › Cover Flow on the Rondo). The albums' covers in perspective, the one in
-// the middle facing you; the wheel, the arrow keys, a drag or a click move through them, and the album's
+// the middle facing you; a sideways swipe (or Shift and the wheel), the arrow keys, a drag or a click move
+// through them (the wheel up and down scrolls the page), and the album's
 // songs are listed below, to play on the Rondo.
 import { createEffect, createMemo, createRoot, createSignal, For, onSettled, Show } from 'solid-js';
 import { collator, fold } from '../../lib/format';
@@ -87,8 +88,11 @@ export function AlbumsView() {
             if (e.key === 'End') { e.preventDefault(); move(1e9); }
           }}
           ref={(el) => el.addEventListener('wheel', (e) => {
+            // sideways only (a trackpad's swipe, Shift with a mouse wheel): up and down scroll the page
+            const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+            if (Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
             e.preventDefault();
-            wheel += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            wheel += dx;
             while (Math.abs(wheel) >= 60) { move(Math.sign(wheel)); wheel -= Math.sign(wheel) * 60; }
           }, { passive: false })}>
           <button class="cf-nav prev" type="button" aria-label={t('albums.prev')} onClick={() => move(-1)}><Icon name="chevron" class="i flip" /></button>
