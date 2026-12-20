@@ -662,7 +662,7 @@ bool writeBookInfo(sqlite3* db, const std::vector<BookInfoRow>& rows) {
 namespace {
 void byTitle(std::vector<const Track*>& v) {
   std::vector<std::pair<std::string, const Track*>> k;
-  for (auto* t : v) k.emplace_back(lower(t->title), t);
+  for (auto* t : v) k.emplace_back(sortKey(t->title), t);  // "‘87 Stingray" with the 8s, not after the Zs
   std::stable_sort(k.begin(), k.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   for (size_t i = 0; i < v.size(); i++) v[i] = k[i].second;
 }
@@ -861,7 +861,11 @@ std::vector<Library::Group> group(const std::deque<Track>& tracks, By by) {
   }
   std::vector<size_t> order(out.size());
   for (size_t i = 0; i < order.size(); i++) order[i] = i;
-  std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return keys[a] < keys[b]; });
+  // by name past the punctuation it starts with, as the songs ("'Til…" with the Ts); the same name
+  // with and without it: the key whole after that
+  std::vector<std::string> sortKeys(out.size());
+  for (size_t i = 0; i < out.size(); i++) sortKeys[i] = sortKey(out[i].first);
+  std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return sortKeys[a] != sortKeys[b] ? sortKeys[a] < sortKeys[b] : keys[a] < keys[b]; });
   std::vector<Library::Group> sorted;
   sorted.reserve(out.size());
   for (size_t i : order) sorted.push_back(std::move(out[i]));

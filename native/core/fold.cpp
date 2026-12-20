@@ -1,5 +1,7 @@
 #include "fold.h"
 
+#include <ctype.h>
+
 #include <stdint.h>
 
 namespace rondo {
@@ -168,5 +170,19 @@ std::string fold(std::string_view s) {
   }
   return out;
 }
+
+size_t leadingPunctuation(std::string_view s) {
+  const char* p = s.data();
+  const char* end = p + s.size();
+  while (p < end) {
+    const char* at = p;
+    uint32_t c = next(p, end);
+    bool skip = c < 0x80 ? !isalnum((int)c) : (c >= 0xa1 && c <= 0xbf) || (c >= 0x2000 && c <= 0x206f) || (c >= 0x3000 && c <= 0x303f);
+    if (!skip) return size_t(at - s.data());
+  }
+  return 0;  // nothing but punctuation: the title as it is
+}
+
+std::string sortKey(std::string_view s) { return lower(s.substr(leadingPunctuation(s))); }
 
 }  // namespace rondo

@@ -9,6 +9,11 @@ namespace rondo {
 
 std::string fold(std::string_view utf8);   // for matching
 std::string lower(std::string_view utf8);  // for sorting (String.lowercase())
+// lower() without the punctuation, symbols and spaces a title may start with ("‘87 Stingray", "“Hey”",
+// "(Intro)", "¡Hola!"): a list sorts by its first letter or digit; one that is nothing else stays whole
+std::string sortKey(std::string_view utf8);
+// where a title's first letter or digit starts (sortKey's): 0 when nothing comes before it
+size_t leadingPunctuation(std::string_view utf8);
 std::string upper(std::string_view utf8);  // for headers (String.uppercase(): ı -> I, ə -> Ə, ß -> SS)
 // Char.uppercaseChar() of one code point, and whether it is a letter (Char.isLetter(), for the scripts
 // titles come in): a list's Next/Prev letter jumps

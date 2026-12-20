@@ -370,7 +370,7 @@ class LetterListScreen : public ShellListScreen {
     const auto& rows = list_.rows();
     for (int i = 0; i < int(rows.size()); i++) {
       const Row& r = rows[i];
-      if (r.header || r.tile == &tiles::search || r.title.empty()) continue;
+      if (r.header || r.tile == &tiles::search || r.tile == &tiles::menuOrder || r.title.empty()) continue;  // not Search, not Sort by
       uint32_t c = firstLetter(r.title);
       if (std::find(seen.begin(), seen.end(), c) != seen.end()) continue;
       seen.push_back(c);
@@ -379,7 +379,9 @@ class LetterListScreen : public ShellListScreen {
   }
   // DeviceScreens.kt: the first character, upper case; everything that isn't a letter is one "#"
   // (é and É are one jump, “ and ¡ none of their own)
-  static uint32_t firstLetter(const std::string& s) {
+  static uint32_t firstLetter(const std::string& full) {
+    std::string s = full.substr(leadingPunctuation(full));  // "‘87" under #, "“Hey”" under H (as they sort)
+    if (s.empty()) return '#';
     unsigned char c = (unsigned char)s[0];
     uint32_t cp = c;
     if (c >= 0x80) {
