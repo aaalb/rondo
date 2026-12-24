@@ -329,14 +329,16 @@ class Engine {
   }
   int16_t buffers_[kBuffers][kBufferFrames * 2];
   int next_ = 0;
-  int volume_ = 0, volumeMax_ = 13;  // MediaTek's STREAM_MUSIC has 13 steps (the policy's index max, Nov 7)
+  // STREAM_MUSIC's steps: MediaTek's policy had 13 (3 dB each, Nov 7); given 50 it spreads the same range
+  // over them (Dec 20, tools/voltest.cpp: 0.0126 to 0.7943 either way, 0.75 dB a step)
+  int volume_ = 0, volumeMax_ = 50;
   // Bluetooth headphones with their volume synced (kAbsoluteBt): the A2DP output at the full step, and
   // absStep_ the headphones' own volume, the step the UI shows and the wheel moves
   bool absBt_ = false;
   int absStep_ = 0;
   // Settings › Sound › Volume limit (the iPod's): no step above it, on any output, however it is asked
   // for; kept in <data>/volume-limit so it holds from the first moment after a start
-  int volumeLimit_ = 13;
+  int volumeLimit_ = 50;
   void setVolumeLimit(int limit);
   void absoluteBt(bool on);
   void absoluteStep(int step);
@@ -1594,10 +1596,42 @@ void Engine::changeVolume(int delta) {
 }
 
 // MediaTek's index maximum of each stream (dumpsys media.audio_policy with Android's AudioService, Nov 8)
-constexpr int kStreamMax[] = {6, 7, 7, 13, 7, 7, 15, 7, 15, 15, 13, 13, 1};
+// (music's 13 made 50: Engine::volumeMax_)
+constexpr int kStreamMax[] = {6, 7, 7, 50, 7, 7, 15, 7, 15, 15, 13, 13, 1};
+
+// a step of the 13 there were, as the step of the 50 that sounds the same (1 stays 1, 13 becomes 50)
+int stepOf13(int i) { return i <= 0 ? i : int(1 + (i - 1) * 49 / 12.0 + 0.5); }
 
 void Engine::restoreVolumes() {
   using android::AudioSystem;
+  // the files from when music had 13 steps: their steps as the 50's, once (volume-steps says it's done)
+  std::string dir = volumesFile_.substr(0, volumesFile_.rfind('/') + 1);
+  if (access((dir + "volume-steps").c_str(), F_OK) != 0) {
+    std::vector<std::pair<unsigned, int>> lines;
+    if (FILE* f = fopen(volumesFile_.c_str(), "r")) {
+      unsigned d;
+      int i;
+      while (fscanf(f, "%x %d", &d, &i) == 2) lines.push_back({d, stepOf13(i)});
+      fclose(f);
+      if (FILE* w = fopen(volumesFile_.c_str(), "w")) {
+        for (auto& l : lines) fprintf(w, "%x %d\n", l.first, l.second);
+        fflush(w), fsync(fileno(w)), fclose(w);
+      }
+    }
+    if (FILE* lf = fopen((dir + "volume-limit").c_str(), "r")) {
+      int v = 13;
+      bool read = fscanf(lf, "%d", &v) == 1;
+      fclose(lf);
+      if (FILE* w = read ? fopen((dir + "volume-limit").c_str(), "w") : nullptr) {
+        fprintf(w, "%d\n", stepOf13(v));
+        fflush(w), fsync(fileno(w)), fclose(w);
+      }
+    }
+    if (FILE* w = fopen((dir + "volume-steps").c_str(), "w")) {
+      fprintf(w, "%d\n", volumeMax_);
+      fflush(w), fsync(fileno(w)), fclose(w);
+    }
+  }
   // the volume limit first: nothing set below may pass it
   if (FILE* lf = fopen((volumesFile_.substr(0, volumesFile_.rfind('/') + 1) + "volume-limit").c_str(), "r")) {
     int v = volumeLimit_;
@@ -1616,7 +1650,7 @@ void Engine::restoreVolumes() {
     if (!development_) {
       for (audio_devices_t d : {AUDIO_DEVICE_OUT_SPEAKER, AUDIO_DEVICE_OUT_WIRED_HEADSET, AUDIO_DEVICE_OUT_WIRED_HEADPHONE,
                                 AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES})
-        AudioSystem::setStreamVolumeIndex(AUDIO_STREAM_MUSIC, std::min(5, volumeLimit_), d);
+        AudioSystem::setStreamVolumeIndex(AUDIO_STREAM_MUSIC, std::min(stepOf13(5), volumeLimit_), d);
     }
     return;
   }

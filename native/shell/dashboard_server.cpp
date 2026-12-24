@@ -919,7 +919,7 @@ std::string playerJson(const std::string& queued = "", Asked asked = {}) {  // U
               {"positionMs", num(position)},
               {"durationMs", num(s.durationMs)},
               {"volume", num(int64_t(s.volume))},
-              {"maxVolume", num(int64_t(s.volumeMax > 0 ? s.volumeMax : 13))},
+              {"maxVolume", num(int64_t(s.volumeMax > 0 ? s.volumeMax : 50))},
               {"volumeLimit", num(int64_t(s.volumeLimit))}});
 }
 
@@ -1369,7 +1369,7 @@ std::string soundPageJson(int askedAmp = -9, int askedLimit = -1) {
   PlayerState s = g_player.state();
   std::string j = soundJson();
   j.pop_back();
-  int maxVol = s.volumeMax > 0 ? s.volumeMax : 13;
+  int maxVol = s.volumeMax > 0 ? s.volumeMax : 50;
   int amp = askedAmp != -9 ? askedAmp : s.amplifier;
   int limit = askedLimit >= 0 ? askedLimit : std::min(maxVol, std::max(0, int(s.volumeLimit)));
   return j + ",\"amplifier\":" + std::to_string(amp) + ",\"volumeLimit\":" + std::to_string(limit) +
@@ -1409,7 +1409,7 @@ Response putSound(const Body& b) {
   }
   if (b.integer("volumeLimit", n)) {
     PlayerState s = g_player.state();
-    askedLimit = int(std::max<int64_t>(0, std::min<int64_t>(s.volumeMax > 0 ? s.volumeMax : 13, n)));
+    askedLimit = int(std::max<int64_t>(0, std::min<int64_t>(s.volumeMax > 0 ? s.volumeMax : 50, n)));
     g_player.setVolumeLimit(askedLimit);
   }
   return json(soundPageJson(askedAmp, askedLimit));
@@ -2196,7 +2196,7 @@ std::string radioJson() {
       {"muted", boolean(s.fmMuted)},
       // the radio's own volume, not the music volume
       {"volume", num(int64_t(s.fmOn ? s.volume : std::max(0, r.speaker && g_prefs.fmSpeakerVolume >= 0 ? g_prefs.fmSpeakerVolume : g_prefs.fmVolume)))},
-      {"maxVolume", num(int64_t(s.volumeMax > 0 ? s.volumeMax : 13))},  // the step count the player measured
+      {"maxVolume", num(int64_t(s.volumeMax > 0 ? s.volumeMax : 50))},  // the step count the player measured
       {"speaker", boolean(r.speaker)},
       {"seeking", boolean(s.fmSeeking)},
       {"scanning", boolean(s.fmScanning)}};
@@ -2354,7 +2354,7 @@ Response Server::api(Request& r, const std::string& path) {
         g_player.seekTo(v);
         asked.positionMs = std::max<int64_t>(0, v);
       } else if (action == "volume" && b->integer("volume", v)) {
-        int target = int(std::max<int64_t>(0, std::min<int64_t>(std::min(s.volumeMax > 0 ? s.volumeMax : 13, s.volumeLimit), v)));
+        int target = int(std::max<int64_t>(0, std::min<int64_t>(std::min(s.volumeMax > 0 ? s.volumeMax : 50, s.volumeLimit), v)));
         g_player.changeVolume(target - s.volume);
         asked.volume = target;
       }

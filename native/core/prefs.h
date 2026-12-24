@@ -16,6 +16,7 @@ struct Prefs {
   bool wifiOn = true;             // Settings.Global.WIFI_ON: Wi-Fi comes on with Rondo
   int fmVolume = -1;              // STREAM_FM's step (the radio's own volume) on headphones; -1: music's, the first time
   int fmSpeakerVolume = -1;       // and on the speaker; -1: the headphones' step, the first time
+  // (both kept in music's 50 steps; a file from when there were 13 has them as those: made 50's once)
   // which account feeds the server has (GET /healthz "account", Accounts.kt): without one, YouTube Music
   // has no Library tab and YouTube no Subscriptions or History. Remembered so the tabs don't jump.
   bool accountMusic = true, accountVideos = true;

@@ -357,7 +357,7 @@ class NowPlayingScreen : public Screen {
         int dir = a == Action::Down ? 1 : -1;
         if (scrubbing) scrub_.turn(dir, steps);
         else if (lyricsOn() && lyrics_.scrollable()) lyrics_.scrollBy(dir * steps);
-        else g_app->changeVolume(dir);
+        else g_app->changeVolume(dir * steps);  // turned fast, the wheel's acceleration
         return true;
       }
       case Action::Select:

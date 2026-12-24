@@ -225,9 +225,13 @@ std::string bluetoothState() {
 // Synced volume (AVRCP 1.4 absolute volume, rondo-core asks the headphones): their own volume is the
 // Y1's Bluetooth step. The player sends them the music whole and keeps the step (shown, saved, limited
 // as ever); here a step it takes (the wheel, the dashboard) goes to the headphones, and a volume their
-// buttons set comes back as a step. 13 steps on the Y1, 0-127 on the headphones.
-int stepToAbs(int step) { return (step * 127 + 6) / 13; }
-int absToStep(int v) { return (v * 13 + 63) / 127; }
+// buttons set comes back as a step. The player's steps on the Y1 (50), 0-127 on the headphones.
+int volumeSteps() {
+  int max = g_player.state().volumeMax;
+  return max > 0 ? max : 50;
+}
+int stepToAbs(int step) { return (step * 127 + volumeSteps() / 2) / volumeSteps(); }
+int absToStep(int v) { return (v * volumeSteps() + 63) / 127; }
 void syncVolume(const CoreState& s) {
   static bool synced = false;
   static uint32_t heard = 0;

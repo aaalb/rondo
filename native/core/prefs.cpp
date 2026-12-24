@@ -108,6 +108,10 @@ Prefs loadPrefs(const std::string& path) {
   p.screenTimeoutMs = num("screenTimeoutMs", p.screenTimeoutMs);
   p.fmVolume = num("fmVolume", p.fmVolume);
   p.fmSpeakerVolume = num("fmSpeakerVolume", p.fmSpeakerVolume);
+  if (num("volumeSteps", 13) == 13) {  // from when music had 13 steps: the same levels in the 50
+    auto of13 = [](int i) { return i <= 0 ? i : int(1 + (i - 1) * 49 / 12.0 + 0.5); };
+    p.fmVolume = of13(p.fmVolume), p.fmSpeakerVolume = of13(p.fmSpeakerVolume);
+  }
   auto pick = [&](const char* k, int& out, int lo, int hi) { out = std::max(lo, std::min(hi, num(k, out))); };
   pick("subSize", p.subSize, 0, 3);
   pick("subColor", p.subColor, 0, 7);
@@ -163,7 +167,7 @@ bool savePrefs(const std::string& path, const Prefs& p) {
   char json[4096];
   auto b = [](bool v) { return v ? "true" : "false"; };
   int n = snprintf(json, sizeof(json),
-                   "{\"videoQuality\":%d,\"brightness\":%d,\"screenTimeoutMs\":%d,\"clickSound\":%s,\"accountMusic\":%s,"
+                   "{\"volumeSteps\":50,\"videoQuality\":%d,\"brightness\":%d,\"screenTimeoutMs\":%d,\"clickSound\":%s,\"accountMusic\":%s,"
                    "\"accountVideos\":%s,\"bluetoothOn\":%s,\"wifiOn\":%s,\"fmVolume\":%d,\"fmSpeakerVolume\":%d,\"autoTime\":%s,\"autoZone\":%s,"
                    "\"clock24\":%s,\"subtitles\":%s,\"subLang\":\"%s\",\"subSize\":%d,\"subColor\":%d,\"subOpacity\":%d,"
                    "\"subBack\":%d,\"subBackOpacity\":%d,\"subEdge\":%d,\"emojiTone\":%d,\"emojiRecent\":\"%s\",\"sortSongs\":%d,"

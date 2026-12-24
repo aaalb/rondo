@@ -206,7 +206,7 @@ class App {
   // ShellActivity.changeVolume(): one step of STREAM_MUSIC and the volume panel for 1.5 s
   void changeVolume(int dir) {
     PlayerState s = g_player.state();
-    int max = s.volumeMax > 0 ? s.volumeMax : 13;
+    int max = s.volumeMax > 0 ? s.volumeMax : 50;
     int limit = std::min(max, std::max(0, s.volumeLimit));  // the meter stops where the player does
     volumeLevel_ = std::max(0, std::min(limit, (volumeUntil_ ? volumeLevel_ : s.volume) + dir));
     volumeMax_ = max;
@@ -305,7 +305,7 @@ class App {
   bool popping_ = false;
   int64_t now_ = 0;
   Status status_;
-  int volumeLevel_ = 0, volumeMax_ = 13;
+  int volumeLevel_ = 0, volumeMax_ = 50;
   int64_t volumeUntil_ = 0;
 };
 

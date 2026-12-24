@@ -526,7 +526,7 @@ class SoundScreen : public ShellListScreen {
       rows.push_back(amp);
     }
     {  // the highest step the wheel (and the dashboard) may set, on every output
-      int maxVol = ps.volumeMax > 0 ? ps.volumeMax : 13;
+      int maxVol = ps.volumeMax > 0 ? ps.volumeMax : 50;
       int limit = std::max(0, std::min(maxVol, int(ps.volumeLimit)));
       Row lim;
       lim.title = tr("sound.limit.title");
