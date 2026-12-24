@@ -39,6 +39,10 @@ void themeChanged();
 void openNowPlayingHeld();
 // Menu held on the main menu: the screen goes dark as with Power (the next press only wakes it)
 void lockScreen();
+// Locked (the screen off, by Power, Menu held or the timeout): a press of center shows the lock, where
+// the wheel is the volume, Play, Next and Prev play; center again unlocks. True while it shows.
+bool lockShowing();
+void openPowerHeld();  // the Power screen, unless it's on top already
 // the backlight, 0-255 (applied at once; Prefs.brightness keeps it)
 void applyBrightness(int value);
 // RONDO_SLOW=1: frames over 8 ms print where their time went (main.cpp, App::draw)
@@ -161,6 +165,7 @@ class App {
       // Menu held: the main menu; on the main menu already, the screen locks
       case Action::LongBack: stack_.size() < 2 ? lockScreen() : popToRoot(); break;
       case Action::LongPlayPause: openNowPlayingHeld(); break;  // Play held: Now Playing
+      case Action::LongMenuSelect: openPowerHeld(); break;      // Menu and center held: shut down or restart
       // an audiobook's chapters and its resume (shell/books.h), else the player's own
       case Action::PlayPause: transportToggle(); break;
       case Action::Next: transportNext(); break;
@@ -263,6 +268,7 @@ class App {
       statusBar(e, W, status, sliding ? other->title() : top->title(), sliding ? top->title() : "", sliding ? p : 0);
       e.c.layer(0);
     }
+    if (lockShowing()) drawLock(e, W, H);
     if (volumeUntil_) drawVolume(e, W, H);
     if (toastUntil_) drawToast(e, W, H);
   }
@@ -278,6 +284,7 @@ class App {
  private:
   void drawVolume(Env& e, float W, float H);
   void drawToast(Env& e, float W, float H);
+  void drawLock(Env& e, float W, float H);
   std::string toast_;
   int64_t toastUntil_ = 0;
   void finishTransition() {

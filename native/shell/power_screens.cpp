@@ -3,11 +3,12 @@
 //
 // - The screen dims, then goes off, after Settings' "Screen off after" without input (Android's dim:
 //   the last fifth, at most 7 s, at brightness 10); the video player and Shorts keep it on.
-// - Black or asleep, any press (center, which is also the Y1's power button, any other button, the
-//   wheel) only wakes the screen: that press and its release do nothing else (no lyrics opening, no song
-//   skipped). The wheel, center and Menu are also swallowed for 300 ms after waking. Within 5 s of the
-//   screen going dark by itself, a press wakes it and does what it does (it timed out while being
-//   looked at: the press was meant). A swallowed key is let go after 3 s, even if its release is lost. Power (KEY_POWER, if it comes) turns the screen off; held, it opens the Power screen.
+// - Dark is locked (Power, Menu held on the main menu, or the timeout): the wheel and the buttons do
+//   nothing and the screen stays dark. Center (also the Y1's power button) shows the lock over the
+//   screen: there the wheel turns the volume, Play plays or pauses, Next and Prev skip, Menu darkens it
+//   again, and center again unlocks. Untouched for 6 s, it goes dark again. A swallowed key is let go
+//   after 3 s, even if its release is lost. Power (KEY_POWER, if it comes) locks; held, it opens the
+//   Power screen, as Menu and center held together do.
 // - Off, the backlight goes first (a key brings it back at once); 10 s later early suspend. A wakelock
 //   is held while anything plays or downloads.
 // - The battery: shut down at 0 % unplugged and above 68 °C (BatteryService), "Battery low" at 15 %.
@@ -52,9 +53,14 @@ constexpr int64_t kDimBrightness = 10;  // config_screenBrightnessDim
 bool navigation(Key k) { return k == Key::WheelCw || k == Key::WheelCcw || k == Key::Center || k == Key::Menu; }
 
 bool g_offByPower = false;  // dark because Power was pressed (not the timeout)
+bool g_lockShown = false;   // locked, the lock on screen (center pressed while dark)
+int64_t g_lockTouched = 0;  // when the lock last had input: dark again 6 s after
+int64_t g_lockShownAt = 0;
+constexpr int64_t kLockShownFor = 6000 * kMs;
 
 void goToSleep(int64_t now) {
   g_stage = kOff;
+  g_lockShown = false;
   g_offByPower = false;  // Power says otherwise after
   g_offAt = now;
   power::setBacklight(0);
@@ -194,8 +200,10 @@ bool powerFilter(const InputEvent& ev) {
   }
   if (ev.key == Key::Power) {
     if (ev.down) {
-      if (g_stage >= kOff) {
+      if (g_stage >= kOff) {  // locked: as center, it shows the lock
         wake(now);
+        g_lockShown = true;
+        g_lockTouched = g_lockShownAt = now;
         g_powerDown = 0;
       } else {
         g_powerDown = now;
@@ -210,21 +218,43 @@ bool powerFilter(const InputEvent& ev) {
     }
     return false;
   }
+  // a release whose press the lock used
+  if (!ev.down && g_swallowing.count(ev.key)) {
+    g_swallowing.erase(ev.key);
+    return false;
+  }
   if (g_stage >= kOff) {
-    // just gone dark by itself (the timeout, not Power): the press was meant for what's on the screen
-    bool meant = g_stage == kOff && !g_offByPower && now - g_offAt < 5000 * kMs;
-    if (ev.down) {
+    // locked and dark: center shows the lock; nothing else does anything
+    if (ev.down && ev.key == Key::Center) {
       wake(now);
-      if (meant) {
-        g_wokeAt = 0;  // no swallowing after this wake
-      } else {
-        // black or asleep: the press only wakes it; its release is swallowed too
-        if (ev.key != Key::WheelCw && ev.key != Key::WheelCcw) g_swallowing[ev.key] = now;
-        return false;
-      }
-    } else {
-      return false;
+      g_lockShown = true;
+      g_lockTouched = g_lockShownAt = now;
+      g_swallowing[ev.key] = now;
     }
+    return false;
+  }
+  if (g_lockShown) {  // the lock on screen: a few things, then center unlocks
+    g_lockTouched = g_activity = now;
+    if (!ev.down) return false;
+    if (ev.key != Key::WheelCw && ev.key != Key::WheelCcw) g_swallowing[ev.key] = now;
+    switch (ev.key) {
+      case Key::Center:
+        if (now - g_lockShownAt < 400 * kMs) break;  // the press that showed it, sent twice (Power, then center)
+        g_lockShown = false;
+        g_wokeAt = 0;
+        break;
+      case Key::WheelCw: g_app->changeVolume(1); break;
+      case Key::WheelCcw: g_app->changeVolume(-1); break;
+      case Key::Play: transportToggle(); break;
+      case Key::Next: transportNext(); break;
+      case Key::Prev: transportPrev(); break;
+      case Key::Menu:
+        goToSleep(now);
+        g_offByPower = true;
+        break;
+      default: break;
+    }
+    return false;
   }
   g_activity = now;  // user activity: the timeout starts again, a dimmed screen brightens
   if (g_stage == kDim) {
@@ -250,6 +280,10 @@ bool powerFilter(const InputEvent& ev) {
 bool powerTick(int64_t now) {
   bool changed = false;
   if (!g_activity) g_activity = now;
+  if (g_lockShown && now - g_lockTouched >= kLockShownFor) {  // the lock left alone: dark again
+    goToSleep(now);
+    g_offByPower = true;
+  }
   // Power held: the Power screen (Android's global actions after half a second)
   if (g_powerDown && !g_powerLong && now - g_powerDown >= 500 * kMs && g_stage < kOff) {
     g_powerLong = true;
@@ -320,6 +354,7 @@ int64_t powerWakeAt() {
     if (v && (!t || v < t)) t = v;
   };
   if (g_powerDown && !g_powerLong) soonest(g_powerDown + 500 * kMs);
+  if (g_lockShown) soonest(g_lockTouched + kLockShownFor);
   if (timeout > 0 && g_stage == kOn) soonest(g_activity + timeout - std::min<int64_t>(7000 * kMs, timeout / 5));
   if (timeout > 0 && g_stage == kDim) soonest(g_activity + timeout);
   if (g_stage == kOff) soonest(g_offAt + 10000 * kMs);
@@ -335,6 +370,44 @@ void framePresented() {
   g_backlightPending = false;
   applyBrightness(g_prefs.brightness);
   g_wokeAt = now_ns();  // the 600 ms count from when the screen is lit (1.0.x: ACTION_SCREEN_ON)
+}
+
+bool lockShowing() { return g_lockShown; }
+
+void openPowerHeld() {
+  if (!powerScreenOnTop()) g_app->push(makePower());
+}
+
+// the lock over the screen: the screen dimmed under it, a padlock, "Locked", the song, how to unlock
+void App::drawLock(Env& e, float W, float H) {
+  e.c.layer(7);
+  e.c.fill({0, 0, W, H}, 0xf2000000);
+  int icon = e.dp(34);
+  Label title = label(e, tr("lock.title"), 18, true, W - e.dp(40));
+  PlayerState s = g_player.state();
+  SongInfo song;
+  if (s.index >= 0 && !s.ended) song = songInfo(s.path);
+  Label now = song.title.empty() ? Label{} : label(e, song.title + (song.subtitle.empty() ? "" : " \xc2\xb7 " + song.subtitle), 12,
+                                                  false, W - e.dp(48));
+  Label unlock = label(e, tr("lock.unlock"), 13, false, W - e.dp(40));
+  Label hint = label(e, tr("lock.hint"), 11, false, W - e.dp(40));
+  int gap = e.dp(8);
+  int total = icon + gap + title.h + (now.w ? gap + now.h : 0) + e.dp(22) + unlock.h + e.dp(4) + hint.h;
+  float y = float((int(H) - total) / 2);
+  e.icons.draw(e.c, Icon::Lock, {float((int(W) - icon) / 2), y, float(icon), float(icon)}, 0xffffffff);
+  y += icon + gap;
+  drawLabel(e, title, centerText(0, W, title.w), y, 0xffffffff);
+  y += title.h;
+  if (now.w) {
+    y += gap;
+    drawLabel(e, now, centerText(0, W, now.w), y, 0xb3ffffff);
+    y += now.h;
+  }
+  y += e.dp(22);
+  drawLabel(e, unlock, centerText(0, W, unlock.w), y, 0xffffffff);
+  y += unlock.h + e.dp(4);
+  drawLabel(e, hint, centerText(0, W, hint.w), y, 0x99ffffff);
+  e.c.layer(0);
 }
 
 void lockScreen() {

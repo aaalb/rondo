@@ -15,7 +15,8 @@
 
 namespace rondo::shell {
 
-enum class Action { Up, Down, Select, LongSelect, LongSelectEnd, Back, PlayPause, Next, Prev, LongNext, LongPrev, SeekEnd, LongBack, LongPlayPause };
+enum class Action { Up, Down, Select, LongSelect, LongSelectEnd, Back, PlayPause, Next, Prev, LongNext, LongPrev, SeekEnd, LongBack, LongPlayPause,
+                    LongMenuSelect };  // LongMenuSelect: Menu and center held together
 
 class Dispatcher {
  public:
@@ -26,6 +27,18 @@ class Dispatcher {
 
   void event(const InputEvent& e) {
     const int64_t t = e.time;
+    // Menu and center down together: neither acts alone; held, the pair's action (until both are up)
+    if (chord_ && (e.key == Key::Center || e.key == Key::Menu)) {
+      if (!e.down) (e.key == Key::Center ? chordCenterUp_ : chordMenuUp_) = true;
+      if (chordCenterUp_ && chordMenuUp_) chord_ = false;
+      return;
+    }
+    if (e.down && ((e.key == Key::Center && button_ == Key::Menu && !buttonLong_) ||
+                   (e.key == Key::Menu && centerAt_ && !longFired_))) {
+      chord_ = true, chordAt_ = t, chordFired_ = false, chordCenterUp_ = chordMenuUp_ = false;
+      centerAt_ = 0, button_ = Key::None;
+      return;
+    }
     switch (e.key) {
       case Key::WheelCw: pulse(1, t); break;
       case Key::WheelCcw: pulse(-1, t); break;
@@ -68,6 +81,10 @@ class Dispatcher {
 
   // Fires the holds that are due at `now`.
   void tick(int64_t now) {
+    if (chord_ && !chordFired_ && now - chordAt_ >= kLong) {
+      chordFired_ = true;
+      emit(Action::LongMenuSelect, 1);
+    }
     if (button_ != Key::None && !buttonLong_ && now - buttonAt_ >= kLong) {
       buttonLong_ = true;
       emit(button_ == Key::Menu ? Action::LongBack : Action::LongPlayPause, 1);
@@ -85,6 +102,7 @@ class Dispatcher {
 
   // The screen went off: what is held is let go without acting (1.0.x's dispatcher.cancel())
   void cancel() {
+    chord_ = false;
     centerAt_ = 0;
     button_ = Key::None;
     held_ = Key::None;
@@ -93,6 +111,7 @@ class Dispatcher {
 
   // When tick() next has something to do (0: nothing held).
   int64_t nextDeadline() const {
+    if (chord_ && !chordFired_) return chordAt_ + kLong;
     if (button_ != Key::None && !buttonLong_) return buttonAt_ + kLong;
     if (centerAt_ && !longFired_) return centerAt_ + kLong;
     if (held_ != Key::None) return nextRepeat_;
@@ -120,6 +139,8 @@ class Dispatcher {
   Key button_ = Key::None;  // Menu or Play, while it's down
   int64_t buttonAt_ = 0;
   bool buttonLong_ = false;
+  bool chord_ = false, chordFired_ = false, chordCenterUp_ = false, chordMenuUp_ = false;
+  int64_t chordAt_ = 0;
 };
 
 }  // namespace rondo::shell
