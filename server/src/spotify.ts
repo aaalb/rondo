@@ -38,6 +38,8 @@ const LIKED_PAGE = 100;
 const WARN_MS = 10 * 60_000;
 
 export const PLAYLIST_ID = /^[A-Za-z0-9]{22}$/;
+const SINGLE_ID = /^(album|track):([A-Za-z0-9]{22})$/; // an album's songs, or one song
+const ALBUM_PAGE = 50; // an album's songs come 50 at a time at most
 
 // --- fetching ---
 
@@ -202,6 +204,12 @@ export function imageOf(images: unknown): string {
   return best ? text(best.url) : "";
 }
 
+const artistsOf = (v: unknown): string =>
+  arr(obj(v).items)
+    .map((a) => text(obj(obj(a).profile).name).trim())
+    .filter(Boolean)
+    .join(", ");
+
 // a song from a track's data (a playlist row's itemV2.data, a Liked Songs row's track.data); null for
 // anything else (an episode, a local file, a row Spotify no longer has)
 export function songOf(data: unknown, uri = ""): SpotifySong | null {
@@ -209,10 +217,7 @@ export function songOf(data: unknown, uri = ""): SpotifySong | null {
   if (d.__typename !== undefined && d.__typename !== "Track") return null;
   const title = text(d.name).trim();
   if (!title) return null;
-  const artists = arr(obj(d.artists).items)
-    .map((a) => text(obj(obj(a).profile).name).trim())
-    .filter(Boolean)
-    .join(", ");
+  const artists = artistsOf(d.artists);
   const ms = count(obj(d.trackDuration).totalMilliseconds) ?? count(obj(d.duration).totalMilliseconds) ?? 0;
   const id = /^spotify:track:([A-Za-z0-9]+)$/.exec(text(d.uri) || uri)?.[1] ?? "";
   return { title, artists, album: text(obj(d.albumOfTrack).name).trim(), durationMs: ms, id };
@@ -242,6 +247,30 @@ export function playlistPage(id: string, data: unknown, offset: number): Playlis
     page.cover = imageOf(pl.images);
   }
   return page;
+}
+
+// A page of an album (getAlbum), read as a playlist's: its artists are the owner.
+export function albumPage(id: string, data: unknown, offset: number): PlaylistPage {
+  const al = obj(obj(data).albumUnion);
+  if (al.__typename !== "Album") throw new SpotifyError("not_found");
+  const tracks = obj(al.tracksV2);
+  if (!Array.isArray(tracks.items)) throw new SpotifyError("spotify", "Spotify answered an album without its songs");
+  const name = text(al.name);
+  const songs = tracks.items.map((row) => songOf(obj(row).track)).filter((s): s is SpotifySong => !!s);
+  const total = count(tracks.totalCount) ?? offset + tracks.items.length;
+  const page: PlaylistPage = { id, total, songs: songs.map((s) => ({ ...s, album: name })), next: nextOf(offset, tracks.items.length, total) };
+  if (offset === 0) Object.assign(page, { name, owner: artistsOf(al.artists), cover: imageOf({ items: [al.coverArt] }) });
+  return page;
+}
+
+// One song (getTrack), as a playlist of it alone.
+export function trackPage(id: string, data: unknown): PlaylistPage {
+  const t = obj(obj(data).trackUnion);
+  if (t.__typename !== "Track") throw new SpotifyError("not_found");
+  const artists = { items: [...arr(obj(t.firstArtist).items), ...arr(obj(t.otherArtists).items)] };
+  const song = songOf({ ...t, artists });
+  if (!song) throw new SpotifyError("spotify", "Spotify answered a song without its name");
+  return { id, total: 1, songs: [song], next: null, name: song.title, owner: song.artists, cover: imageOf({ items: [obj(t.albumOfTrack).coverArt] }) };
 }
 
 // A page of the account's Liked Songs (fetchLibraryTracks). Spotify names it; the Rondo names it in
@@ -548,6 +577,9 @@ export class Spotify {
       const data = await this.query("fetchLibraryTracks", { offset, limit: Math.min(limit, LIKED_PAGE) }, "account");
       return likedPage(data, offset);
     }
+    const [, kind, one] = SINGLE_ID.exec(id) ?? [];
+    if (kind === "album") return albumPage(id, await this.query("getAlbum", { uri: `spotify:album:${one}`, locale: "", offset, limit: Math.min(limit, ALBUM_PAGE) }, "guest"), offset);
+    if (kind === "track") return trackPage(id, await this.query("getTrack", { uri: `spotify:track:${one}` }, "guest"));
     if (!PLAYLIST_ID.test(id)) throw new SpotifyError("id");
     const uri = `spotify:playlist:${id}`;
     const ask = (kind: Kind) =>
@@ -655,10 +687,10 @@ function failed(spotify: Spotify, reply: FastifyReply, err: unknown) {
 }
 
 export function registerSpotifyRoutes(app: FastifyInstance, spotify: Spotify): void {
-  // a page of a playlist: a 22-character id, or `liked` (the account's Liked Songs)
+  // a page of a playlist: a 22-character id, `liked` (the account's Liked Songs), `album:<id>` or `track:<id>`
   app.get<{ Params: { id: string }; Querystring: { offset?: unknown; limit?: unknown } }>("/spotify/playlist/:id", async (req, reply) => {
     const id = req.params.id;
-    if (id !== "liked" && !PLAYLIST_ID.test(id)) return reply.code(400).send({ error: "id" });
+    if (id !== "liked" && !PLAYLIST_ID.test(id) && !SINGLE_ID.test(id)) return reply.code(400).send({ error: "id" });
     try {
       return await spotify.playlist(id, whole(req.query.offset, 0, 0, 1_000_000), whole(req.query.limit, 200, 1, 500));
     } catch (err) {

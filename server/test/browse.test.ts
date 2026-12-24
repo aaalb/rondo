@@ -14,6 +14,7 @@ import {
   lockupItem,
   mixChunk,
   musicItem,
+  musicSearchAll,
   musicSearchChunk,
   panelItem,
   pickThumb,
@@ -194,12 +195,43 @@ describe("YouTube Music reducers", () => {
     expect(headerInfo(undefined)).toEqual({ title: "", subtitle: "", thumb: undefined });
   });
 
+  it("mixes an unfiltered search: the top result, its rows, then the rest in YouTube's order", () => {
+    const run = (text: string, browseId?: string) => ({ text, ...(browseId ? { endpoint: { payload: { browseId } } } : {}) });
+    const row = (item_type: string, id: string, title: string, artist?: string) => ({ type: "MusicResponsiveListItem", item_type, id, title, ...(artist ? { artists: [{ name: artist }] } : {}) });
+    const card = (payload: object, title: string, runs: object[], contents: object[] = []) => ({ type: "MusicCardShelf", title: { text: title, endpoint: { payload } }, subtitle: { text: "", runs }, contents });
+    const page = (pageType: string) => ({ browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType } } });
+    const plays = (musicVideoType: string) => ({ watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType } } });
+    const section = (...contents: object[]) => ({ type: "ItemSection", contents });
+    const brief = (contents: object[]) => musicSearchAll({ contents }).map((i) => [i.kind, i.title, i.subtitle]);
+
+    // an artist: its songs' rows name no artist, and a message is no result
+    expect(
+      brief([
+        section({ type: "Message" }),
+        card({ browseId: "UCkanye", ...page("MUSIC_PAGE_TYPE_ARTIST") }, "Kanye West", [run("Artist")], [row("song", "aaaaaaaaaaa", "Love Lockdown")]),
+        section(row("album", "MPREb_1", "Graduation", "Kanye West")),
+        section(row("song", "aaaaaaaaaaa", "Love Lockdown", "Kanye West")),
+      ]),
+    ).toEqual([["artist", "Kanye West", ""], ["song", "Love Lockdown", "Kanye West"], ["album", "Graduation", "Kanye West"]]);
+    expect(brief([card({ browseId: "MPREb_1", ...page("MUSIC_PAGE_TYPE_ALBUM") }, "Graduation", [run("Album"), run("Kanye West", "UCkanye"), run("2007")])])).toEqual([
+      ["album", "Graduation", "Kanye West · 2007"],
+    ]);
+    // the music video on top gives its place to the song, and stays after it
+    const video = card({ videoId: "vvvvvvvvvvv", ...plays("MUSIC_VIDEO_TYPE_OMV") }, "Flashing Lights (Official)", [run("Video"), run("Kanye West", "UCkanye"), run("3:58")]);
+    const found = musicSearchAll({ contents: [video, section(row("song", "sssssssssss", "Flashing Lights (feat. Dwele)", "Kanye West"))] });
+    expect(found.map((i) => i.id)).toEqual(["sssssssssss", "vvvvvvvvvvv"]);
+    expect(found[1]!.durationSec).toBe(238);
+    // someone else's song of that name doesn't take it
+    expect(musicSearchAll({ contents: [video, section(row("song", "sssssssssss", "Flashing Lights", "Another"))] })[0]!.id).toBe("vvvvvvvvvvv");
+    expect(musicSearchAll({})).toEqual([]);
+  });
+
   it("names a song for a download from its queue row and its album's page", () => {
     const row = {
       type: "PlaylistPanelVideo",
       video_id: "FM7ALFsOH4g",
       title: { text: "All I Need" },
-      artists: [{ name: "Radiohead" }],
+      artists: [{ name: "Radiohead", channel_id: "UCq19-LqvG35A-30oyAiPiqA" }],
       album: { id: "MPREb_R6C9lU4QEg2", name: "In Rainbows", year: "2007" },
       duration: { text: "3:49", seconds: 229 },
       thumbnail: thumbs([60, 120, 226]),
@@ -216,7 +248,7 @@ describe("YouTube Music reducers", () => {
       type: "MusicResponsiveListItem", item_type: "song", id: `track${i}xxxxxx`.slice(0, 11), title: t, duration: { seconds: 200 },
     }));
     expect(songInfo("FM7ALFsOH4g", row, { header, contents: tracks })).toEqual({
-      id: "FM7ALFsOH4g", title: "All I Need", artist: "Radiohead", artists: ["Radiohead"], albumArtist: "Radiohead", album: "In Rainbows", albumId: "MPREb_R6C9lU4QEg2",
+      id: "FM7ALFsOH4g", title: "All I Need", artist: "Radiohead", artists: ["Radiohead"], artistIds: ["UCq19-LqvG35A-30oyAiPiqA"], albumArtist: "Radiohead", album: "In Rainbows", albumId: "MPREb_R6C9lU4QEg2",
       year: "2007", track: 5, tracks: 5, cover: thumbLink("https://i.ytimg.com/vi/x/544.jpg"), durationSec: 229,
     });
     // no album page: the row's own details

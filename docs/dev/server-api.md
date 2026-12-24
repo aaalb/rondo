@@ -233,11 +233,15 @@ route: it answers `503 {"error": "needs_server"}`.
 
 ## A song's details for the Rondo (device token)
 
-- `GET /music/song/:id` (server 3.2.0) → `{"id", "title", "artist", "albumArtist", "album", "albumId",
+- `GET /music/song/:id` (server 3.2.0) → `{"id", "title", "artist", "artists", "artistIds", "albumArtist", "album", "albumId",
   "year", "track", "tracks", "cover", "durationSec"}`: what YouTube Music › Download names and tags a
   song by, from the song's queue row and its album's page (`year` "" and `track` 0 when YouTube doesn't
   say). A Rondo whose server has no such route names a download from the song's row ("Artist · Album").
-  Direct mode on the Y1 answers it itself (`native/direct/music.cpp`).
+  Direct mode on the Y1 answers it itself (`native/direct/music.cpp`). `artists` is each one's name and
+  `artistIds` each one's page, in the same order ("" none).
+- `GET /music/search?type=all&q=` → `{"items"}`: the search without a filter, artists, albums, songs,
+  playlists and videos mixed in the order YouTube Music judged them, one page. A music video on top
+  gives its place to the same song by the same artist.
 
 ## YouTube Music's podcasts for the Rondo (device token)
 
@@ -289,7 +293,8 @@ page's Spotify section) the account's token asks, so its private playlists and L
 nothing in the account is ever changed.
 
 - `GET /spotify/playlist/<id>?offset=0&limit=200` (`<id>`: a 22-character playlist id, or `liked` for the
-  account's Liked Songs; `limit` 1–500) →
+  account's Liked Songs, `album:<id>` for an album's songs, 50 a page, or `track:<id>` for one song;
+  `limit` 1–500) →
   `{"id", "name", "owner", "cover", "total", "songs": [{"title", "artists", "album", "durationMs", "id"}], "next"}`:
   `artists` "A, B", `id` the track's Spotify id ("" none), `durationMs` 0 when unknown; `name`, `owner`
   and `cover` with offset 0 only (Liked Songs' `name` is "": the Rondo names it in its own language);

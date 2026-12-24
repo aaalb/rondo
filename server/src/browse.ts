@@ -331,6 +331,7 @@ export type SongInfo = {
   title: string;
   artist: string;
   artists: string[]; // each one: a download writes an ARTIST tag for each
+  artistIds: string[]; // each one's page, "" when it has none
   albumArtist: string;
   album: string;
   albumId: string;
@@ -345,7 +346,8 @@ export function songInfo(videoId: string, row: Node | undefined, album?: Node): 
   const n: Node | undefined = row?.type === "PlaylistPanelVideoWrapper" ? row.primary : row;
   const title = text(n?.title);
   if (!n || !title) return undefined;
-  const artists = (n.artists ?? []).map((a: Node) => a.name).filter(Boolean);
+  const credited: Node[] = (n.artists ?? []).filter((a: Node) => a.name);
+  const artists = credited.map((a) => a.name);
   let year = /^\d{4}$/.test(n.album?.year ?? "") ? n.album.year : "";
   let albumName: string = n.album?.name ?? "";
   let albumArtist = "", cover = thumbLink(pickThumb(n.thumbnail)) ?? "", track = 0, tracks = 0;
@@ -367,6 +369,7 @@ export function songInfo(videoId: string, row: Node | undefined, album?: Node): 
     title,
     artist: artists.length ? artists.join(", ") : text(n.author) || text(n.short_byline_text),
     artists,
+    artistIds: credited.map((a) => a.channel_id ?? ""),
     albumArtist,
     album: albumName,
     albumId: n.album?.id ?? "",
@@ -422,6 +425,58 @@ export const musicSearchChunk = (res: any): Chunk<Item> => {
   const shelves: Node[] = Array.isArray(res?.contents) ? res.contents : res?.contents ? [res.contents] : [];
   return { items: shelves.flatMap((s) => s?.contents ?? []).map(musicItem), more: continued(res, musicSearchChunk) };
 };
+
+// The unfiltered search's top result (MusicCardShelf), its kind from where it leads
+function topResult(card: Node): Item | undefined {
+  const go = (card.title?.endpoint ?? card.title?.runs?.[0]?.endpoint ?? card.on_tap)?.payload;
+  const page = go?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType;
+  const mvt = go?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+  const kind =
+    page === "MUSIC_PAGE_TYPE_ARTIST" ? "artist"
+    : page === "MUSIC_PAGE_TYPE_ALBUM" ? "album"
+    : page === "MUSIC_PAGE_TYPE_PLAYLIST" ? "playlist"
+    : isVideoId(go?.videoId) ? (!mvt || mvt === "MUSIC_VIDEO_TYPE_ATV" ? "song" : "video")
+    : undefined;
+  if (!kind) return undefined;
+  const runs: Node[] = card.subtitle?.runs ?? [];
+  const at = (r: Node): string => r.endpoint?.payload?.browseId ?? "";
+  const names = runs.filter((r) => at(r).startsWith("UC")).map((r) => r.text);
+  const clock = runs.map((r) => String(r.text).trim()).find((t) => /^\d+(:\d\d)+$/.test(t));
+  return musicItem({
+    item_type: kind,
+    id: go.browseId ?? go.videoId,
+    title: card.title,
+    subtitle: card.subtitle,
+    artists: kind === "artist" ? [] : names.slice(0, kind === "video" ? 1 : undefined).map((name) => ({ name })),
+    album: { name: runs.find((r) => at(r).startsWith("MPR"))?.text },
+    year: runs.map((r) => String(r.text).trim()).find((t) => /^\d{4}$/.test(t)),
+    duration: clock?.split(":").reduce((sum, p) => sum * 60 + Number(p), 0),
+    thumbnail: card.thumbnail,
+  });
+}
+
+// A video first (often the music video) gives its place to the song of the same name by the same
+// artist further down, when there is one: the Y1 plays music (direct mode's songFirst() too)
+function songFirst(items: Item[]): Item[] {
+  const top = items[0];
+  if (top?.kind !== "video") return items;
+  const by = (i: Item) => i.subtitle.split(/,| · /)[0];
+  const song = items.find((i) => i.kind === "song" && plainTitle(i.title) === plainTitle(top.title) && by(i) === by(top));
+  return song ? [song, ...items.filter((i) => i !== song)] : items;
+}
+
+// The search without a filter: YouTube Music's top result and the rows under it, then the rest mixed
+// in the order it judged them. One page: YouTube gives no more.
+export function musicSearchAll(res: any): Item[] {
+  const items = (res?.contents ?? []).flatMap((s: Node) => {
+    const rows: Array<Item | undefined> = (s.contents ?? []).map(musicItem);
+    if (s.type !== "MusicCardShelf") return rows;
+    const top = topResult(s);
+    // an artist's songs under it name no artist
+    return [top, ...rows.map((r) => (r && !r.subtitle && top?.kind === "artist" ? { ...r, subtitle: top.title } : r))];
+  });
+  return songFirst(uniqueById(items.map(playable)));
+}
 
 const searchVideo = (n: Node): Item | undefined => {
   const item = videoItem(n);
@@ -769,6 +824,7 @@ export class Browse {
 
   async musicSearch(q: string, type: string): Promise<Page<Item>> {
     const yt = await this.yt();
+    if (type === "all") return { items: musicSearchAll(await yt.music.search(q)) };
     return this.pager.page("music/search", async () => musicSearchChunk(await yt.music.search(q, { type: type as any })), byId);
   }
 
@@ -1172,7 +1228,7 @@ export function registerBrowseRoutes(
       const type = req.query.type ?? "song";
       if (q && (type === "podcast" || type === "episode"))  // shows or episodes (podcasts.ts)
         return run(reply, () => browse.cached(`music/search/${type}/${q.toLowerCase()}`, () => browse.podcastSearch(q, type)));
-      if (!q || !MUSIC_TYPES.has(type)) return reply.code(400).send({ error: "query" });
+      if (!q || (type !== "all" && !MUSIC_TYPES.has(type))) return reply.code(400).send({ error: "query" });
       return run(reply, () => browse.cached(`music/search/${type}/${q.toLowerCase()}`, () => browse.musicSearch(q, type)));
     }),
   );

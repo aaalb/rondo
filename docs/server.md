@@ -67,6 +67,28 @@ change one day and the Y1 loses the server.
 Your server's address is `http://<that address>:3000`. Carry on with [Finish the
 setup](#finish-the-setup).
 
+### This fork's server
+
+The mixed YouTube Music search, **Go to artist** and Spotify album and song links need the server from
+this branch, not the ready-made one, so Docker builds it here. On Windows install
+[Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/); on a Mac, Docker
+Desktop or `brew install colima docker docker-compose docker-buildx`, then `colima start`. The same
+commands on both:
+
+```bash
+git clone -b feat/multi-artist https://github.com/aaalb/rondo.git
+cd rondo
+docker compose -f infra/compose.home.yaml -f infra/compose.build.yaml up -d --build
+docker logs rondo
+```
+
+The log has the line with the setup code. To update it: `git pull`, then the `docker compose` line
+again. Settings stay in Docker's `rondo-data` volume on that computer: each computer is its own server,
+with its own setup and address, and the Y1 is connected to one at a time.
+
+On Windows, allow Docker through the firewall on private networks when it asks, and set the Wi-Fi as a
+private network, or the Y1 can't reach it. The computer has to stay awake while you listen.
+
 ## On a VPS
 
 You need:

@@ -186,7 +186,7 @@ function fakeSpotify(opts: { anonymousWithCookie?: boolean; refuseFirstHash?: bo
   const config = Buffer.from(JSON.stringify({ clientVersion: "1.0.0.1.gtest" })).toString("base64");
   const asked: Array<{ url: string; op?: string; cookie?: string; auth?: string }> = [];
   let refused = false;
-  const js = 'x={secret:"abc",version:7};q("fetchPlaylist","query","h1");q("fetchPlaylistContents","query","h2");q("fetchLibraryTracks","query","h3");q("libraryV3","query","h4");q("profileAttributes","query","h5")';
+  const js = 'x={secret:"abc",version:7};q("fetchPlaylist","query","h1");q("fetchPlaylistContents","query","h2");q("fetchLibraryTracks","query","h3");q("libraryV3","query","h4");q("profileAttributes","query","h5");q("getAlbum","query","h6");q("getTrack","query","h7")';
   const fetch: SpotifyFetch = async (url, init) => {
     const body = init.body ? JSON.parse(init.body) : undefined;
     asked.push({ url, op: body?.operationName, cookie: init.headers.cookie, auth: init.headers.authorization });
@@ -211,6 +211,15 @@ function fakeSpotify(opts: { anonymousWithCookie?: boolean; refuseFirstHash?: bo
         return { status: 200, text: JSON.stringify({ data: playlist(0, [row(track("One", "AAA")), row(track("Two", "BBB"))], 3, { name: "Mix" }) }) };
       }
       if (body.operationName === "fetchPlaylistContents") return { status: 200, text: JSON.stringify({ data: playlist(v.offset, [row(track("Three", "CCC"))], 3) }) };
+      const by = (...names: string[]) => ({ items: names.map((name) => ({ profile: { name } })) });
+      if (body.operationName === "getAlbum") {
+        expect(v.limit).toBe(50);
+        if (v.uri !== "spotify:album:" + "b".repeat(22)) return { status: 200, text: JSON.stringify({ data: { albumUnion: { __typename: "NotFound" } } }) };
+        const song = { name: "Otis", uri: "spotify:track:OOO", artists: by("JAY-Z", "Kanye West"), duration: { totalMilliseconds: 178000 } };
+        return { status: 200, text: JSON.stringify({ data: { albumUnion: { __typename: "Album", name: "Watch The Throne", artists: by("JAY-Z", "Kanye West"), coverArt: { sources: [{ url: "c" }] }, tracksV2: { totalCount: 60, items: [{ track: song }] } } } }) };
+      }
+      if (body.operationName === "getTrack")
+        return { status: 200, text: JSON.stringify({ data: { trackUnion: { __typename: "Track", name: "Otis", uri: v.uri, firstArtist: by("JAY-Z"), otherArtists: by("Kanye West"), duration: { totalMilliseconds: 178000 }, albumOfTrack: { name: "Watch The Throne", coverArt: { sources: [{ url: "c" }] } } } } }) };
       if (body.operationName === "profileAttributes") return { status: 200, text: JSON.stringify({ data: { me: { profile: { name: "Pat", username: "pat1" } } } }) };
       if (body.operationName === "fetchLibraryTracks") return { status: 200, text: JSON.stringify({ data: { me: { library: { tracks: { items: [{ track: { data: track("Liked", "LLL") } }], totalCount: 1 } } } } }) };
       if (body.operationName === "libraryV3") return { status: 200, text: JSON.stringify({ data: { me: { libraryV3: { totalCount: 1, items: [{ item: { _uri: "spotify:playlist:" + "a".repeat(22), data: { __typename: "Playlist", name: "Mine" } } }] } } } }) };
@@ -243,6 +252,18 @@ describe("Spotify routes", () => {
     expect(f.asked.filter((a) => a.url.endsWith(".js"))).toHaveLength(1);
     expect(f.asked.filter((a) => a.url.includes("/api/token"))).toHaveLength(1);
     expect(f.asked.filter((a) => a.op).every((a) => a.auth === "Bearer guest" && !a.cookie)).toBe(true);
+  });
+
+  it("reads an album's songs and one song as a playlist's page", async () => {
+    const app = await server(fakeSpotify().fetch);
+    const get = async (id: string) => app.inject({ url: `/spotify/playlist/${id}`, headers: auth });
+    const about = { owner: "JAY-Z, Kanye West", cover: "c" };
+    const otis = { title: "Otis", artists: "JAY-Z, Kanye West", album: "Watch The Throne", durationMs: 178000 };
+    const album = "album:" + "b".repeat(22), song = "track:" + "s".repeat(22);
+    expect((await get(album)).json()).toEqual({ id: album, name: "Watch The Throne", ...about, total: 60, songs: [{ ...otis, id: "OOO" }], next: 1 });
+    expect((await get(song)).json()).toEqual({ id: song, name: "Otis", ...about, total: 1, songs: [{ ...otis, id: "s".repeat(22) }], next: null });
+    expect((await get("album:" + "x".repeat(22))).statusCode).toBe(404);
+    expect((await get("album:short")).statusCode).toBe(400);
   });
 
   it("answers the contract's errors", async () => {
